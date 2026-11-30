@@ -6,6 +6,8 @@
 #include "Metal.h"
 #include <cmath>
 #include <map>
+#include <thread>
+#include <vector>
 
 namespace sr_metal
 {
@@ -426,6 +428,259 @@ static juce::Image traceJack(float sc, int variant, juce::Colour panelUnder)
     return img;
 }
 
+
+/* ================================================================== the pedal's footswitches and knobs === */
+/* Traced like the toggles, from the same eye (above, a little from the front: a point h units high shows h/2
+ * further up) in the same room. The footswitch: a nickel washer, the hex nut, the threaded bushing, the plunger's
+ * rod and the cylinder cap with its rounded edge - its top dulled and scratched by shoes. The knob: machined
+ * aluminium, black anodized - a skirt, a knurled side, a diamond-cut chamfer where the bare metal shines, a flat top
+ * with its turning rings; worn: the anodizing scuffed off the knurl's ridges and scratched on the top. */
+namespace
+{
+inline juce::uint32 hsh(int x, int y, juce::uint32 s)
+{
+    juce::uint32 h = (juce::uint32)x * 374761393u + (juce::uint32)y * 668265263u + s * 2246822519u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return h ^ (h >> 16);
+}
+inline float hfl(juce::uint32 h) { return (float)(h & 0xffffff) / 16777216.0f; }
+inline float vnz(float x, float y, juce::uint32 s)
+{
+    int xi = (int)std::floor(x), yi = (int)std::floor(y);
+    float fx = x - (float)xi, fy = y - (float)yi;
+    fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+    float a = hfl(hsh(xi, yi, s)), b = hfl(hsh(xi + 1, yi, s)), c = hfl(hsh(xi, yi + 1, s)), d = hfl(hsh(xi + 1, yi + 1, s));
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+/* scratches: thin straight lines at random, on a flat face (u, v in units); 0 .. 1 how deep at this point */
+inline float scratchesAt(float u, float v, juce::uint32 seed, int n, float span)
+{
+    float s = 0.0f;
+    for (int i = 0; i < n; i++) {
+        juce::uint32 h = hsh(i, 7, seed);
+        float cx = (hfl(h) - 0.5f) * span, cy = (hfl(h * 3u + 1u) - 0.5f) * span, a = hfl(h * 7u + 5u) * 3.14159f;
+        float len = (0.2f + 0.8f * hfl(h * 11u + 3u)) * span * 0.6f, w = 0.12f + 0.25f * hfl(h * 13u + 9u);
+        float dx = u - cx, dy = v - cy, ca = std::cos(a), sa = std::sin(a);
+        float along = dx * ca + dy * sa, across = std::fabs(-dx * sa + dy * ca);
+        if (std::fabs(along) > len * 0.5f) continue;
+        float taper = 1.0f - std::fabs(along) / (len * 0.5f);
+        s = std::max(s, (1.0f - smooth(0.0f, w, across)) * (0.3f + 0.7f * taper) * (0.4f + 0.6f * hfl(h * 17u)));
+    }
+    return s;
+}
+struct Mat { V3 base; float metal, rough, rings; bool lit = false; };   /* (lit: polished, catches the room all round - as a chrome bat looks lit) */
+
+template <class MAP, class MAT>
+juce::Image traceSolid(float sc, float x0, float y0, float WU, float HU, float zTop, V3 panelCol, MAP map, MAT mat)
+{
+    const int W = juce::jmax(4, (int)std::ceil(WU * sc)), H = juce::jmax(4, (int)std::ceil(HU * sc));
+    juce::Image img(juce::Image::ARGB, W, H, true);
+    std::vector<juce::PixelARGB> px((size_t)W * (size_t)H);
+    TgScene s;
+    s.panel = panelCol;
+    const V3 rd = norm3({0.0f, -0.5f, -1.0f}), Ldir = norm3({-0.4f, -0.5f, 1.25f});
+    const float ZT = zTop + 4.0f;
+    auto dist = [&](V3 p) { int id; return map(p, id); };
+    auto normal = [&](V3 p) {
+        const float e = 0.015f;
+        return norm3({dist(add3(p, v3(e, 0, 0))) - dist(sub3(p, v3(e, 0, 0))), dist(add3(p, v3(0, e, 0))) - dist(sub3(p, v3(0, e, 0))),
+                      dist(add3(p, v3(0, 0, e))) - dist(sub3(p, v3(0, 0, e)))});
+    };
+    auto softShadow = [&](V3 p, V3 l) {
+        float res = 1.0f, t = 0.05f;
+        for (int i = 0; i < 36 && t < 40.0f; ++i) {
+            float h = dist(add3(p, mul3(l, t)));
+            res = std::min(res, 6.0f * h / t);
+            if (res < 0.01f) return 0.0f;
+            t += juce::jlimit(0.1f, 1.6f, h);
+        }
+        return clamp01(res);
+    };
+    auto rows = [&](int ya, int yb) {
+        for (int y = ya; y < yb; ++y)
+            for (int x = 0; x < W; ++x) {
+                float aR = 0, aG = 0, aB = 0, cov = 0, shA = 0;
+                for (int sy = 0; sy < 2; ++sy)
+                    for (int sx = 0; sx < 2; ++sx) {
+                        float pxu = x0 + ((float)x + 0.25f + 0.5f * (float)sx) / sc, pyu = y0 + ((float)y + 0.25f + 0.5f * (float)sy) / sc;
+                        V3 ro = v3(pxu, pyu + 0.5f * ZT, ZT);
+                        float t = 0.0f;
+                        int id = 0;
+                        bool hit = false;
+                        for (int i = 0; i < 140; ++i) {
+                            V3 p = add3(ro, mul3(rd, t));
+                            if (p.z < -0.01f) break;
+                            float d = map(p, id);
+                            if (d < 0.003f) { hit = true; break; }
+                            t += d * 0.85f;
+                        }
+                        if (!hit) {
+                            V3 pp = v3(pxu, pyu, 0.0f);
+                            float sh = 1.0f - softShadow(add3(pp, v3(0, 0, 0.03f)), Ldir);
+                            float ao = std::exp(-std::max(0.0f, dist(pp)) * 0.55f) * 0.35f;
+                            shA += clamp01(sh * 0.62f + ao);
+                            continue;
+                        }
+                        V3 p = add3(ro, mul3(rd, t));
+                        V3 n = normal(p);
+                        Mat m = mat(id, p, n);
+                        V3 r = sub3(rd, mul3(n, 2.0f * dot3(rd, n)));
+                        float cosv = clamp01(-dot3(n, rd));
+                        if (m.lit && r.z < 0.2f) r = norm3({r.x, r.y, 0.2f + std::fabs(r.z) * 0.3f});
+                        V3 env = tgEnv(s, r);
+                        if (m.rough > 0.05f) {
+                            float q = m.rough;
+                            V3 e2 = tgEnv(s, norm3(add3(r, v3(q, 0, 0)))), e3 = tgEnv(s, norm3(add3(r, v3(-q, 0, 0)))),
+                               e4 = tgEnv(s, norm3(add3(r, v3(0, q, 0)))), e5 = tgEnv(s, norm3(add3(r, v3(0, -q, q))));
+                            env = mul3(add3(add3(env, e2), add3(add3(e3, e4), e5)), 0.2f);
+                        }
+                        if (m.rings > 0.0f) env = mul3(env, 1.0f - m.rings * 0.5f + m.rings * (0.5f + 0.5f * std::sin(len2(p.x, p.y) * 5.0f)));
+                        float shadow = 0.35f + 0.65f * softShadow(add3(p, mul3(n, 0.06f)), Ldir);
+                        float diff = clamp01(dot3(n, Ldir)) * shadow;
+                        float occ = 0.45f + 0.55f * clamp01(dist(add3(p, mul3(n, 0.8f))) / 0.8f);
+                        float fM = 0.62f + 0.38f * std::pow(1.0f - cosv, 5.0f), fD = 0.04f + 0.96f * std::pow(1.0f - cosv, 5.0f);
+                        V3 c;
+                        float kd = (1.0f - m.metal);
+                        c.x = m.base.x * (m.metal * env.x * fM * (0.75f + 0.25f * shadow) + 0.10f * diff + kd * 0.75f * diff) + kd * fD * env.x * 0.5f;
+                        c.y = m.base.y * (m.metal * env.y * fM * (0.75f + 0.25f * shadow) + 0.10f * diff + kd * 0.75f * diff) + kd * fD * env.y * 0.5f;
+                        c.z = m.base.z * (m.metal * env.z * fM * (0.75f + 0.25f * shadow) + 0.10f * diff + kd * 0.75f * diff) + kd * fD * env.z * 0.5f;
+                        c = mul3(c, occ);
+                        auto tone = [](float u) { return u / (1.0f + 0.35f * u); };
+                        aR += tone(c.x) * 1.18f; aG += tone(c.y) * 1.18f; aB += tone(c.z) * 1.18f;
+                        cov += 1.0f;
+                    }
+                float covA = cov / 4.0f, sa = shA / 4.0f, a = covA + sa * (1.0f - covA), k = a > 0.0f && cov > 0.0f ? covA / a / cov : 0.0f;
+                auto c8 = [](float v) { return (juce::uint8)juce::jlimit(0, 255, (int)std::lround(v * 255.0f)); };
+                float r = cov > 0 ? aR * k : 0.0f, g = cov > 0 ? aG * k : 0.0f, b = cov > 0 ? aB * k : 0.0f;
+                /* (premultiplied, as JUCE keeps it) */
+                px[(size_t)y * (size_t)W + (size_t)x] = juce::PixelARGB(c8(a), c8(r * a), c8(g * a), c8(b * a));
+            }
+    };
+    int nt = juce::jlimit(1, 16, (int)std::thread::hardware_concurrency());
+    std::vector<std::thread> pool;
+    for (int i = 1; i < nt; i++) pool.emplace_back(rows, H * i / nt, H * (i + 1) / nt);
+    rows(0, H / nt);
+    for (auto &th : pool) th.join();
+    juce::Image::BitmapData bd(img, juce::Image::BitmapData::writeOnly);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            auto *d = reinterpret_cast<juce::PixelARGB *>(bd.getPixelPointer(x, y));
+            *d = px[(size_t)y * (size_t)W + (size_t)x];
+        }
+    return img;
+}
+} // namespace
+
+/* the footswitch: the panel point under its axis at (0, 0); the picture covers x -40 .. 48, y -60 .. 46 */
+static juce::Image traceFootswitch(float sc, bool down, int variant, juce::Colour under)
+{
+    const float drop = down ? 2.4f : 0.0f, rot = 0.2f + 0.33f * (float)(variant % 5);
+    const juce::uint32 seed = 0xF5u + (juce::uint32)variant * 977u;
+    auto map = [=](V3 p, int &id) {
+        float best = 1e9f;
+        float dw = sdCyl(p, 25.0f, 0.0f, 1.3f, 0.3f);
+        if (dw < best) best = dw, id = 1;
+        float cr = std::cos(rot), sr = std::sin(rot);
+        float dh = sdHex(p.x * cr - p.y * sr, p.x * sr + p.y * cr, 19.0f);
+        float dn = std::max(dh, std::fabs(p.z - 4.25f) - 2.95f);
+        dn = std::max(dn, len2(p.x, p.y) + (p.z - 7.2f + 1.3f) * 1.1f - 21.6f);
+        if (dn < best) best = dn, id = 2;
+        if (p.z > 6.5f && p.z < 16.0f) {
+            float thread = 0.45f * std::fabs(std::sin((p.z + std::atan2(p.y, p.x) * 0.16f) * 3.3f));
+            float db = sdCyl(p, 13.0f - thread, 6.7f, 15.4f, 0.5f);
+            if (db < best) best = db, id = 3;
+        }
+        float dr = sdCyl(p, 9.6f, 14.0f, 20.0f - drop, 0.3f);
+        if (dr < best) best = dr, id = 4;
+        float dc = sdCyl(p, 14.2f, 19.0f - drop, 34.0f - drop, 2.6f);
+        if (dc < best) best = dc, id = 5;
+        return best;
+    };
+    auto mat = [=](int id, V3 p, V3 n) {
+        Mat m{ v3(0.88f, 0.86f, 0.81f), 1.0f, 0.1f, 0.0f };        /* nickel */
+        if (id == 1) { m.rough = 0.34f; m.rings = n.z > 0.9f ? 0.15f : 0.0f; }
+        else if (id == 2) {
+            m.rough = 0.12f;
+            /* the nut's corners and top edges rubbed by shoes: dull, a little darker */
+            float rub = smooth(0.55f, 0.9f, vnz(p.x * 0.35f, p.y * 0.35f, seed)) * (n.z > 0.5f ? 1.0f : 0.5f);
+            m.rough += 0.12f * rub; m.base = mul3(m.base, 1.0f - 0.05f * rub);
+            if (n.z > 0.9f) m.rings = 0.1f;
+        } else if (id == 3) { m.rough = 0.3f; m.base = mul3(m.base, 0.86f); }
+        else if (id == 4) { m.base = v3(0.38f, 0.38f, 0.39f); m.rough = 0.22f; }
+        else {
+            /* the cap: polished, but its top dulled and scratched by shoes - many fine lines, a few deep, a scuffed patch */
+            m.rough = 0.035f;
+            if (n.z > 0.75f) {
+                float fine = scratchesAt(p.x, p.y, seed, 30, 26.0f), deep = scratchesAt(p.x * 0.8f, p.y * 0.8f, seed + 9u, 4, 22.0f);
+                float patch = smooth(0.35f, 0.8f, vnz(p.x * 0.16f + 3.0f, p.y * 0.16f, seed + 3u));
+                m.rough += 0.08f * fine + 0.14f * patch + 0.22f * deep;
+                m.base = mul3(m.base, 1.0f - 0.07f * fine - 0.15f * deep - 0.04f * patch);
+                m.rings = 0.0f;
+            } else {
+                float rub = smooth(0.6f, 0.95f, vnz(std::atan2(p.y, p.x) * 3.0f, p.z * 0.4f, seed + 5u));
+                m.rough += 0.18f * rub;
+            }
+        }
+        return m;
+    };
+    return traceSolid(sc, -40.0f, -60.0f, 88.0f, 106.0f, 34.0f,
+                      v3(under.getFloatRed(), under.getFloatGreen(), under.getFloatBlue()), map, mat);
+}
+
+/* a knob of radius R: the panel point under its axis at (0, 0); the picture covers x -R-14 .. R+20, y -R-0.62R-6 .. R+20 */
+static juce::Image traceKnob(float sc, float R, int variant, float wear, juce::Colour under)
+{
+    const float Hk = 0.62f * R, ch = 0.11f * R, kr = 0.06f * R;
+    const juce::uint32 seed = 0x4B0Bu + (juce::uint32)variant * 7919u;
+    const int N = 36 + (int)(R * 0.6f);
+    const float fade = 0.03f * hfl(hsh(variant, 1, 3u));            /* (some anodizing a little faded: greyer) */
+    auto map = [=](V3 p, int &id) {
+        float rr = len2(p.x, p.y);
+        if (rr > R + 2.0f || p.z > Hk + 1.0f) { id = 0; return std::max(rr - R - 1.0f, p.z - Hk) + 0.5f; }
+        /* the skirt, then the knurled side a hair narrower, the chamfer at the top */
+        float ang = std::atan2(p.y, p.x);
+        float inKnurl = smooth(0.2f * Hk, 0.26f * Hk, p.z) * (1.0f - smooth(Hk - ch - 0.12f * R, Hk - ch - 0.06f * R, p.z));
+        float knurl = kr * (0.5f + 0.5f * std::cos(ang * (float)N)) * inKnurl;
+        float rSide = R - (p.z > 0.2f * Hk ? 0.04f * R : 0.0f) - knurl;
+        float dx = rr - rSide, dz1 = p.z - Hk, dz0 = -p.z;
+        float d = std::max(dx, std::max(dz1, dz0));
+        float cham = (rr + p.z - (R - ch + Hk)) * 0.7071f;
+        d = std::max(d, cham);
+        id = p.z > Hk - 0.02f && rr < R - ch - 0.02f ? 3 : (rr + p.z > R - ch + Hk - 0.25f ? 2 : 1);
+        return d * 0.8f;
+    };
+    auto mat = [=](int id, V3 p, V3 n) {
+        Mat m{ v3(0.16f + fade, 0.165f + fade, 0.18f + fade), 1.0f, 0.2f, 0.0f };   /* black anodized aluminium */
+        float rr = len2(p.x, p.y);
+        if (id == 2) {
+            /* the diamond-cut chamfer: bare, bright; a nick or two */
+            m.base = v3(0.95f, 0.95f, 0.97f); m.rough = 0.05f; m.lit = true;
+            float nick = smooth(0.82f, 0.95f, vnz(std::atan2(p.y, p.x) * 6.0f, 1.0f, seed + 2u));
+            m.rough += 0.3f * nick; m.base = mul3(m.base, 1.0f - 0.35f * nick);
+        } else if (id == 3) {
+            m.rough = 0.14f; m.rings = 0.12f;
+            /* the top: shoe scratches through the anodizing (bright), more on the worn ones */
+            float sc2 = 0.7f * scratchesAt(p.x, p.y, seed, 2 + (int)(9.0f * wear), R * 0.9f) * smooth(0.0f, 0.3f, wear + 0.1f);
+            float scuff = smooth(0.6f - 0.3f * wear, 0.95f, vnz(p.x * 0.25f, p.y * 0.25f, seed + 4u)) * wear;
+            m.base = add3(mul3(m.base, 1.0f - sc2), mul3(v3(0.75f, 0.76f, 0.78f), sc2 * 0.85f));
+            m.rough += 0.2f * sc2 + 0.3f * scuff;
+            m.base = add3(m.base, v3(0.05f * scuff, 0.05f * scuff, 0.05f * scuff));
+            (void)rr;
+        } else if (id == 1) {
+            /* the knurl's ridges rubbed bright where shoes and fingers hit them */
+            float ang = std::atan2(p.y, p.x);
+            float ridge = std::pow(clamp01(0.5f + 0.5f * std::cos(ang * (float)N)), 6.0f);
+            float where = smooth(0.35f, 0.85f, vnz(ang * 2.2f + 9.0f, p.z * 0.3f, seed + 6u));
+            float bare = ridge * where * (0.25f + 0.75f * wear) * smooth(0.3f * Hk, 0.7f * Hk, p.z);
+            m.base = add3(mul3(m.base, 1.0f - bare), mul3(v3(0.78f, 0.78f, 0.8f), bare));
+            m.rough = 0.18f - 0.1f * bare;
+        }
+        return m;
+    };
+    return traceSolid(sc, -R - 14.0f, -R - Hk * 0.5f - 6.0f, 2.0f * R + 34.0f, 2.0f * R + Hk * 0.5f + 26.0f, Hk,
+                      v3(under.getFloatRed(), under.getFloatGreen(), under.getFloatBlue()), map, mat);
+}
+
 /* ------------------------------------------------------------------------------------- the cache --- */
 static std::map<juce::uint64, juce::Image> *cache = nullptr;
 static juce::Image cached(juce::uint64 key, const std::function<juce::Image()> &make)
@@ -445,6 +700,17 @@ juce::Image jack(int variant, juce::Colour under, float sc)
 {
     juce::uint64 key = 2ull << 60 | (juce::uint64)variant << 32 | (juce::uint64)under.getARGB() >> 8 << 4 | (juce::uint64)(sc * 2.0f);
     return cached(key, [=] { return traceJack(sc, variant, under); });
+}
+juce::Image footswitch(bool down, int variant, juce::Colour under, float sc)
+{
+    juce::uint64 key = 3ull << 60 | (juce::uint64)(down ? 1 : 0) << 48 | (juce::uint64)variant << 32 | (juce::uint64)under.getARGB() >> 8 << 4 | (juce::uint64)(sc * 2.0f);
+    return cached(key, [=] { return traceFootswitch(sc, down, variant, under); });
+}
+juce::Image knob(float R, int variant, float wear, juce::Colour under, float sc)
+{
+    juce::uint64 key = 4ull << 60 | (juce::uint64)(int)(R * 4) << 48 | (juce::uint64)(variant & 0xffff) << 32 | (juce::uint64)(int)(wear * 100) << 24 | (juce::uint64)(sc * 2.0f);
+    (void)under;
+    return cached(key, [=] { return traceKnob(sc, R, variant, wear, under); });
 }
 void release() { delete cache; cache = nullptr; }
 } // namespace sr_metal
