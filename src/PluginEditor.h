@@ -8,6 +8,7 @@
  * rings out) and HOLD.
  * Drawn at 1800 x 1040 and scaled to the window. */
 #pragma once
+#include "TipsText.h"
 #include "PluginProcessor.h"
 #include "SectionZoom.h"
 
@@ -198,5 +199,8 @@ private:
     sr_ui::Panel panel;
     szoom::Driver zoom{ *this, panel, (float)sr_ui::Panel::W, (float)sr_ui::Panel::H, juce::Colour(0xff00f6ff), juce::Colour(0xffd9fbfc) };
     bool ready = false;
+    /* tooltips (the control under the mouse: its name and the manual's line) and the ? button (SwtdHelp.h) */
+    swtd::Tips tips { this, "schall-raum", kTips };
+    swtd::HelpButton help { "schall-raum" };
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SrEditor)
 };
