@@ -13,6 +13,7 @@
 
 /* ------------------------------------------------------------------------------ the pieces --- */
 static float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
+static float smooth01(float a, float b, float x) { float t = clampf((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
 static float db2lin(float d) { return powf(10.0f, d / 20.0f); }
 
 /* a state-variable filter (topology-preserving: stays calm when its frequency moves) */
@@ -86,7 +87,7 @@ static float ps_run(ps_t *p, float x, float ratio)
     p->phase -= floorf(p->phase);
     float p2 = p->phase + 0.5f; p2 -= floorf(p2);
     float w1 = sinf(PI_F * p->phase), w2 = sinf(PI_F * p2);
-    return dl_read(&p->d, 2.0f + p->phase * p->win) * w1 * w1 + dl_read(&p->d, 2.0f + p2 * p->win) * w2 * w2;
+    return dl_read(&p->d, 2.0f + p->phase * p->win) * w1 + dl_read(&p->d, 2.0f + p2 * p->win) * w2;   /* (sine windows: their powers add to one - the loop loses nothing to the seams) */
 }
 
 /* ------------------------------------------------------------------------------- the engine --- */
@@ -110,8 +111,10 @@ struct sr_s {
     float lfo[NL], lfo_inc[NL];
     float lp[NL], dc[NL];
     float gain[NL], damp_a, dc_a;
-    ps_t shift[2];
-    float shim_hp[2], shim_lp[2];
+    ps_t shift[NL];               /* (one per line: what each carries, shifted - the loop keeps its energy) */
+    float shim_hp[NL], shim_lp[NL];
+    svf_t h_lp[2];
+    svfc_t c_hlp;
     /* post */
     svf_t post_lo[2], post_hi[2];
     svfc_t c_postlo, c_posthi;
@@ -119,6 +122,7 @@ struct sr_s {
     svf_t h_band[2], h_hp[2];
     svfc_t c_band, c_hhp;
     float h_env[2], h_dc[2], h_lev;
+    ps_t hshift[2][4];
     dl_t comb[2];
     float comb_lp[2];
     /* the compressor */
@@ -135,11 +139,12 @@ void sr_reset(sr_t *e)
         memset(&e->pre_lo[c], 0, sizeof(svf_t)); memset(&e->pre_hi[c], 0, sizeof(svf_t));
         memset(&e->post_lo[c], 0, sizeof(svf_t)); memset(&e->post_hi[c], 0, sizeof(svf_t));
         memset(&e->h_band[c], 0, sizeof(svf_t)); memset(&e->h_hp[c], 0, sizeof(svf_t));
-        dl_clear(&e->predelay[c]); dl_clear(&e->shift[c].d); dl_clear(&e->comb[c]);
+        dl_clear(&e->predelay[c]); dl_clear(&e->comb[c]); memset(&e->h_lp[c], 0, sizeof(svf_t));
+        for (int k = 0; k < 4; k++) dl_clear(&e->hshift[c][k].d);
         for (int k = 0; k < NAP; k++) dl_clear(&e->ap[c][k].d);
-        e->shim_hp[c] = e->shim_lp[c] = e->h_env[c] = e->h_dc[c] = e->comb_lp[c] = 0;
+        e->h_env[c] = e->h_dc[c] = e->comb_lp[c] = 0;
     }
-    for (int i = 0; i < NL; i++) { dl_clear(&e->line[i]); e->lp[i] = e->dc[i] = 0; }
+    for (int i = 0; i < NL; i++) { dl_clear(&e->line[i]); dl_clear(&e->shift[i].d); e->lp[i] = e->dc[i] = e->shim_hp[i] = e->shim_lp[i] = 0; }
     e->env_db = -120.0f; e->gr_db = 0;
     e->h_lev = e->m_in = e->m_out = e->m_tank = 0;
 }
@@ -172,16 +177,21 @@ void sr_set_rate(sr_t *e, float rate)
             e->ap[c][k].g = k < 2 ? 0.72f : 0.62f;
             dl_alloc(&e->ap[c][k].d, e->ap[c][k].len + 2);
         }
-        e->shift[c].win = 0.055f * rate;
-        e->shift[c].phase = c ? 0.25f : 0.0f;
-        dl_alloc(&e->shift[c].d, (int)(e->shift[c].win + 8.0f));
         dl_alloc(&e->comb[c], (int)(rate / 50.0f) + 8);
+        for (int k = 0; k < 4; k++) {                               /* (long windows: smooth, no flutter to hear) */
+            e->hshift[c][k].win = (0.09f + 0.011f * (float)k + 0.006f * (float)c) * rate;
+            e->hshift[c][k].phase = 0.13f * (float)k + 0.3f * (float)c;
+            dl_alloc(&e->hshift[c][k].d, (int)(e->hshift[c][k].win + 8.0f));
+        }
     }
     /* the tank's lines: mutually prime-ish lengths, a hall at size 1 */
     static const float lms[NL] = { 29.71f, 37.13f, 41.11f, 43.73f, 53.29f, 59.91f, 67.13f, 73.31f };
     for (int i = 0; i < NL; i++) {
         e->base[i] = lms[i] * ms;
         dl_alloc(&e->line[i], (int)(e->base[i] * 1.85f + 2.5f * ms + 8.0f));
+        e->shift[i].win = (0.05f + 0.004f * (float)i) * rate;      /* (each its own window: their seams never line up) */
+        e->shift[i].phase = (float)i / (float)NL;
+        dl_alloc(&e->shift[i].d, (int)(e->shift[i].win + 8.0f));
         e->lfo[i] = (float)i * 0.79f;
         e->lfo_inc[i] = 2.0f * PI_F * (0.11f + 0.137f * (float)i) / rate;
     }
@@ -206,10 +216,11 @@ void sr_free(sr_t *e)
 {
     if (!e) return;
     for (int c = 0; c < 2; c++) {
-        free(e->predelay[c].b); free(e->shift[c].d.b); free(e->comb[c].b);
+        free(e->predelay[c].b); free(e->comb[c].b);
+        for (int k = 0; k < 4; k++) free(e->hshift[c][k].d.b);
         for (int k = 0; k < NAP; k++) free(e->ap[c][k].d.b);
     }
-    for (int i = 0; i < NL; i++) free(e->line[i].b);
+    for (int i = 0; i < NL; i++) { free(e->line[i].b); free(e->shift[i].d.b); }
     free(e);
 }
 
@@ -242,8 +253,9 @@ static void coefs(sr_t *e)
     float ph = clampf(e->s_posthi + 0.35f * e->cc74, 0.0f, 1.0f);
     svf_coef(&e->c_posthi, ph > 0.995f ? r * 0.49f : sr_cut_high_hz(ph), 0.707f, r);
     float f = sr_focus_hz(e->s_focus);
-    svf_coef(&e->c_band, f, 1.6f, r);
+    svf_coef(&e->c_band, f, 1.1f, r);
     svf_coef(&e->c_hhp, f * 1.45f, 0.707f, r);
+    svf_coef(&e->c_hlp, fminf(f * 10.0f, r * 0.42f), 0.6f, r);
     /* the tank: each line loses 60 dB in DECAY (HOLD: nothing) */
     float hold = e->s_hold;
     for (int i = 0; i < NL; i++) {
@@ -277,7 +289,6 @@ void sr_process(sr_t *e, const float *inL, const float *inR, float *outL, float 
     const float ratio = powf(2.0f, sr_shim_semis((int)lroundf(t[P_SHIM_PITCH])) / 12.0f);
     const float shimA = 1.0f - expf(-2.0f * PI_F * 9000.0f / e->rate), shimH = 1.0f - expf(-2.0f * PI_F * 180.0f / e->rate);
     const float fc = sr_focus_hz(e->s_focus);
-    const float envA = 1.0f - expf(-1.0f / (0.0008f * e->rate)), envR = 1.0f - expf(-1.0f / (0.04f * e->rate));
     for (int s = 0; s < n; s++) {
         /* the smoothed values */
         e->s_prelo = lp1(sm, e->s_prelo, t[P_PRE_LOW]);
@@ -327,23 +338,18 @@ void sr_process(sr_t *e, const float *inL, const float *inR, float *outL, float 
             e->lp[i] = lp1(e->damp_a, e->lp[i], o[i]);
             y[i] = e->lp[i] * e->gain[i];
         }
-        /* SHIMMER: in the feedback itself - each side's lines (their mean) shifted, filtered, and crossfaded in for
-           what they carried; the loop never gains (the mean is never more than its lines), however much of it */
-        float sh = e->s_shim * 0.85f * (1.0f - 0.85f * e->s_hold);
+        /* SHIMMER: in the feedback itself - each line's sound shifted, filtered, and crossfaded in for what it carried;
+           the loop never gains, however much of it (held: a pure freeze - the shifter would lose a little each time) */
+        float sh = e->s_shim * (1.0f - e->s_hold);
         if (sh > 0.0005f) {
-            for (int c = 0; c < 2; c++) {
-                float m = 0.25f * (y[c] - y[c + 2] + y[c + 4] - y[c + 6]);
-                float p = ps_run(&e->shift[c], m, ratio);
-                e->shim_lp[c] = lp1(shimA, e->shim_lp[c], p);
-                e->shim_hp[c] = lp1(shimH, e->shim_hp[c], e->shim_lp[c]);
-                p = e->shim_lp[c] - e->shim_hp[c];
-                for (int k = 0; k < 4; k++) {
-                    int i = c + 2 * k;
-                    y[i] = (1.0f - sh) * y[i] + sh * (k & 1 ? -p : p);
-                }
+            for (int i = 0; i < NL; i++) {
+                float p = ps_run(&e->shift[i], y[i], ratio);
+                e->shim_lp[i] = lp1(shimA, e->shim_lp[i], p);
+                e->shim_hp[i] = lp1(shimH, e->shim_hp[i], e->shim_lp[i]);
+                y[i] = (1.0f - sh) * y[i] + sh * (e->shim_lp[i] - e->shim_hp[i]);
             }
         } else {
-            for (int c = 0; c < 2; c++) { dl_write(&e->shift[c].d, 0.0f); e->shim_lp[c] *= 0.99f; e->shim_hp[c] *= 0.99f; }
+            for (int i = 0; i < NL; i++) { dl_write(&e->shift[i].d, y[i]); e->shim_lp[i] *= 0.99f; e->shim_hp[i] *= 0.99f; }
         }
         for (int i = 0; i < NL; i++) sum += y[i];
         sum *= 2.0f / (float)NL;
@@ -364,39 +370,45 @@ void sr_process(sr_t *e, const float *inL, const float *inR, float *outL, float 
             svf_run(&e->post_hi[c], &e->c_posthi, hp, &lp, 0, 0);
             wet[c] = lp;
         }
-        /* HARMONICS: the band round FOCUS split into its overtones (Chebyshev: a sine's own 2nd .. 5th), the comb ringing */
+        /* HARMONICS: the band round FOCUS, its overtones added (shifted copies), the comb ringing */
         float hsum = 0;
         if (e->s_harm > 0.0005f) {
             float col = e->s_color, ring = e->s_ring;
             float period = e->rate / fc;
-            float fb = 0.55f + 0.42f * ring;
+            float fb = 0.55f + 0.38f * ring;
+            const float combA = 1.0f - expf(-2.0f * PI_F * fminf(fc * 12.0f, e->rate * 0.3f) / e->rate);
+            /* (an overtone too near half the sample rate would fold back down as a crackle: faded out before) */
+            const float ny = e->rate * 0.5f;
+            float w2 = 1.0f - smooth01(0.55f, 0.8f, 2.0f * fc / ny), w3 = 1.0f - smooth01(0.55f, 0.8f, 3.0f * fc / ny);
+            float w4 = 1.0f - smooth01(0.55f, 0.8f, 4.0f * fc / ny), w5 = 1.0f - smooth01(0.55f, 0.8f, 5.0f * fc / ny);
             for (int c = 0; c < 2; c++) {
                 float bp;
                 svf_run(&e->h_band[c], &e->c_band, wet[c], 0, &bp, 0);
-                float a = fabsf(bp);
-                e->h_env[c] = lp1(a > e->h_env[c] ? envA : envR, e->h_env[c], a);
-                float env = e->h_env[c] * 1.08f + 1e-9f;
-                float u = clampf(bp / env, -1.0f, 1.0f), u2 = u * u;
-                float t2 = 2.0f * u2 - 1.0f, t3 = u * (4.0f * u2 - 3.0f);
-                float t4 = 8.0f * u2 * u2 - 8.0f * u2 + 1.0f, t5 = u * (16.0f * u2 * u2 - 20.0f * u2 + 5.0f);
-                float even = 0.8f * t2 + 0.35f * t4, odd = 0.8f * t3 + 0.35f * t5;
-                float ov = env * ((1.0f - col) * even + col * odd);
+                /* its own overtones, made by shifting the band up: x2 and x4 (an octave, two: even, warm), x3 and x5
+                   (octave and fifth, two octaves and a third: odd, bright) - each partial of it moved to exactly its own
+                   harmonic, so nothing is distorted and nothing crackles, however many notes are in the band */
+                float h2 = ps_run(&e->hshift[c][0], bp, 2.0f), h3 = ps_run(&e->hshift[c][1], bp, 3.0f);
+                float h4 = ps_run(&e->hshift[c][2], bp, 4.0f), h5 = ps_run(&e->hshift[c][3], bp, 5.0f);
+                float even = 0.9f * h2 * w2 + 0.45f * h4 * w4, odd = 0.9f * h3 * w3 + 0.45f * h5 * w5;
+                float ov = 1.3f * ((1.0f - col) * even + col * odd);
                 float hp;
                 svf_run(&e->h_hp[c], &e->c_hhp, ov, 0, 0, &hp);
                 /* the comb: a period of FOCUS, positive feedback - peaks on its harmonic series, added */
-                float z = dl_read(&e->comb[c], period - 0.33f);     /* (0.33: the loop's lowpass delays it that much) */
-                e->comb_lp[c] = lp1(0.75f, e->comb_lp[c], z);
+                float z = dl_read(&e->comb[c], period - (1.0f - combA) / combA);   /* (less what the loop's lowpass delays it) */
+                e->comb_lp[c] = lp1(combA, e->comb_lp[c], z);
                 float cy = wet[c] + fb * e->comb_lp[c];
                 dl_write(&e->comb[c], soft(cy));
                 float rg = (cy - wet[c]) * (1.0f - fb) * 3.0f * ring;
-                float add = (hp * 2.4f + rg) * e->s_harm;
+                /* (all of it kept below its 10th harmonic: up there it would only buzz) */
+                float add;
+                svf_run(&e->h_lp[c], &e->c_hlp, (hp * 2.4f + rg) * e->s_harm, &add, 0, 0);
                 e->h_dc[c] = lp1(e->dc_a, e->h_dc[c], add);
                 add -= e->h_dc[c];
                 wet[c] += add;
                 hsum += fabsf(add);
             }
         } else {
-            for (int c = 0; c < 2; c++) dl_write(&e->comb[c], 0.0f);
+            for (int c = 0; c < 2; c++) { dl_write(&e->comb[c], 0.0f); for (int k = 0; k < 4; k++) dl_write(&e->hshift[c][k].d, 0.0f); }
         }
         e->h_lev = lp1(e->m_a * 4.0f, e->h_lev, hsum * 3.0f);
         /* the COMPRESSOR: linked, a soft knee; the more COMPRESSION the lower the threshold and the higher the ratio */

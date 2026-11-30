@@ -4,6 +4,14 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>", each point on one line (the notes go into the Discord post as they are). After the merge into main the release is made by itself (auto-release.yml), the
 downloads are built into it, and the website and the Discord post follow.
 
+## 0.1.1
+- New footswitches: real nickel 3PDT switches - washer, hex nut, threaded bushing and the cylinder cap, its top dulled and scratched by shoes.
+- New knobs: machined aluminium, black anodized, with a knurled side, a diamond-cut edge and an engraved pointer; each one worn its own way, the ones nearer your feet more.
+- Shoe marks and scratches round the footswitches, chips and heel marks along the front edge.
+- Fix: HOLD now freezes the room for good when SHIMMER is up too (it slowly faded before).
+- SHIMMER much stronger: every line of the room is shifted on its own now, so the tail really climbs (and loses nothing on the way).
+- HARMONICS rebuilt: the overtones are shifted copies of the band round FOCUS (x2, x3, x4, x5) - clean on chords and pads, no more crackle.
+
 ## 0.1.0
 - First version: a stereo reverb with a fixed chain, every part automatable - PRE FILTER (low cut, high cut, predelay) > ROOM > POST FILTER (low cut, high cut) > HARMONICS > COMPRESSOR > OUTPUT (mix, output, width).
 - ROOM: size, decay (0.2 to 40 s), damping, modulation. SHIMMER climbs (or falls) by -12, +7, +12, +19 or +24 semitones each time round the room.
