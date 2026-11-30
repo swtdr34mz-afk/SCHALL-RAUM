@@ -19,6 +19,7 @@ static const sr_param_t PARAMS[SR_NPARAM] = {
     K("HARMONICS", 0.0f), K("FOCUS", 0.55f), K("COLOR", 0.35f), K("RING", 0.3f),
     K("COMPRESSION", 0.0f), K("COMP SPEED", 0.5f),
     K("MIX", 0.35f), K("OUTPUT", 0.6667f),
+    S("BYPASS", 0),
 };
 
 const sr_param_t *sr_param_info(int p) { return p < 0 || p >= SR_NPARAM ? 0 : &PARAMS[p]; }

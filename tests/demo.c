@@ -299,6 +299,24 @@ int main(void)
         check(err < 1e-4, t);
     }
 
+    printf("BYPASS\n");
+    {
+        sr_free(e); e = sr_new(RATE);
+        sr_param(e, P_MIX, 0.5f); sr_param(e, P_DECAY, 0.5f);
+        sr_set_rate(e, RATE);
+        for (int i = 0; i < RATE; i++) il[i] = 0.5f * noise();
+        sr_process(e, il, il, ol, or_, RATE);
+        sr_param(e, P_BYPASS, 1.0f);
+        for (int i = 0; i < RATE * 4; i++) il[i] = 0.4f * sinf((float)i * 0.03f);
+        sr_process(e, il, il, ol, or_, RATE * 4);
+        double tail = 0;
+        for (int i = RATE / 10; i < RATE / 2; i++) tail += fabs(ol[i] - il[i]);
+        double err = 0;
+        for (int i = RATE * 3; i < RATE * 4; i++) err = fmax(err, fabs(ol[i] - il[i]));
+        char t[120]; snprintf(t, sizeof t, "bypassed: the tail rings out (%.3f), then the dry signal untouched (%.5f)", tail / (RATE * 0.4), err);
+        check(tail > 1e-3 && err < 2e-3, t);
+    }
+
     printf("the CPU\n");
     {
         sr_free(e); e = sr_new(RATE);

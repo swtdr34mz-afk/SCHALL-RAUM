@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (SCHALL&RAUM) */
-/* SCHALL&RAUM's panel: an old studio reverb in grey-green hammertone enamel between two oak cheeks. Across the top an
- * engraved aluminium name plate, the amber display with the presets, the pilot lamp. Below it the chain, left to right,
- * the way the sound goes: PRE FILTER > ROOM (with SHIMMER and the HOLD switch under its jewel lamp) > POST FILTER >
- * HARMONICS (a neon bulb glowing with what it adds) > COMPRESSOR (a gain-reduction meter) > OUTPUT.
- * Drawn at 2000 x 830 and scaled to the window. */
+/* SCHALL&RAUM's panel: a big stereo pedal on the pedalboard, seen from above - a die-cast box in matte black powder coat,
+ * printed in the swtdr34mz colours (cyan on black, Space Grotesk and JetBrains Mono, the logo's cloud). Across the top
+ * the name, the cyan display with the presets. Below it the chain, left to right, the way the sound goes:
+ * PRE FILTER > ROOM (with SHIMMER) > POST FILTER > HARMONICS (a big LED glowing with what it adds) > COMPRESSOR (an LED
+ * ladder for the gain reduction) > OUTPUT. At the bottom two chrome footswitches with their LEDs: ON (bypass, the tail
+ * rings out) and HOLD.
+ * Drawn at 1800 x 1040 and scaled to the window. */
 #pragma once
 #include "PluginProcessor.h"
 #include "SectionZoom.h"
@@ -12,11 +14,12 @@
 namespace sr_ui {
 
 struct Fonts {
-    juce::Typeface::Ptr regular, bold;
+    juce::Typeface::Ptr regular, bold, mono;
     static Fonts &get();
     static void release();
     juce::Font label(float h) const;
     juce::Font heavy(float h) const;
+    juce::Font code(float h) const;
 };
 
 struct UiResources {
@@ -64,17 +67,21 @@ private:
     float startV = 0;
 };
 
-/* a chrome toggle switch (photo-real, traced): ON up; a click above / below the nut moves it */
-class Toggle : public Control
+/* a chrome footswitch: a press flips its parameter (ON: the bypass, the other way round; HOLD) */
+class FootSwitch : public Control
 {
 public:
-    Toggle(Panel &p, int pr, juce::uint32 v) : Control(p, pr), variant(v) {}
+    FootSwitch(Panel &p, int pr, bool inv) : Control(p, pr), inverted(inv) {}
     void paint(juce::Graphics &) override;
     void mouseDown(const juce::MouseEvent &) override;
-    juce::uint32 variant;
+    void mouseUp(const juce::MouseEvent &) override;
+    bool lit() const { return (value() > 0.5f) != inverted; }
+    const bool inverted;
+private:
+    bool down = false;
 };
 
-/* a panel button: a black cap; what it does is the panel's */
+/* a panel button: a small black cap; what it does is the panel's */
 class HwButton : public juce::Component
 {
 public:
@@ -90,7 +97,7 @@ private:
     bool down = false;
 };
 
-/* the dot-matrix display: two lines of 22 characters, amber */
+/* the dot-matrix display: two lines of 22 characters, cyan */
 class Display : public juce::Component
 {
 public:
@@ -100,27 +107,27 @@ public:
     std::function<void(const juce::MouseEvent &)> onClick;
 };
 
-/* the gain-reduction meter: its needle (with a needle's inertia) and the glass over it; the face is the panel's */
-class VuMeter : public juce::Component
+/* the gain-reduction ladder: ten LEDs, 1 .. 20 dB */
+class GrLadder : public juce::Component
 {
 public:
+    GrLadder() { setInterceptsMouseClicks(false, false); }
     void paint(juce::Graphics &) override;
-    float pos = 1.0f, vel = 0.0f;           /* (1: at rest, no reduction) */
-    void step(float grDb);
+    float gr = 0.0f;                         /* (dB, shown with a little fall-back) */
+    static constexpr int N = 10;
+    static const float STEPS[N];
 };
 
-/* a light that is not a control: a jewel lamp, a neon bulb or an LED; level() says how bright */
+/* a light that is not a control: an LED; level() says how bright (above 1: red, a clip) */
 class Light : public juce::Component
 {
 public:
-    enum Kind { JEWEL, NEON, LED };
-    Light(Kind k, juce::Colour c, juce::uint32 s) : kind(k), colour(c), seed(s) { setInterceptsMouseClicks(false, false); }
+    Light(juce::Colour c, float r) : colour(c), radius(r) { setInterceptsMouseClicks(false, false); }
     void paint(juce::Graphics &) override;
     std::function<float()> level;
     float shown = -1.0f;
-    Kind kind;
     juce::Colour colour;
-    juce::uint32 seed;
+    float radius;
 };
 
 struct Box { juce::String name; juce::Rectangle<float> area, tab; };
@@ -137,7 +144,7 @@ public:
     static std::function<juce::uint32()> clock;
     static juce::uint32 now() { return clock ? clock() : juce::Time::getMillisecondCounter(); }
     SrProcessor &proc;
-    static constexpr int W = 2000, H = 830;
+    static constexpr int W = 1800, H = 1040;
     std::vector<szoom::Section> zoomSections() const;
     /* the parts' places (for the checks: nothing overlaps) */
     std::vector<std::pair<juce::String, juce::Rectangle<float>>> parts() const;
@@ -149,9 +156,9 @@ private:
     void build();
     void paintBackground(juce::Graphics &g);
     Knob *knob(int param, Knob::Kind k, P2 c, const juce::String &label);
-    Toggle *toggle(int param, P2 c, const juce::String &label, std::initializer_list<const char *> pos);
+    FootSwitch *footSwitch(int param, P2 c, bool inverted, const juce::String &label, const juce::String &sub);
     HwButton *button(P2 c, float d, const juce::String &label);
-    Light *light(Light::Kind k, P2 c, float r, juce::Colour col);
+    Light *light(P2 c, float r, juce::Colour col);
     void box(const juce::String &name, juce::Rectangle<float> a);
     void stepPreset(int d);
     void savePreset();
@@ -162,14 +169,13 @@ private:
     std::vector<Control *> controls;
     std::vector<Light *> lights;
     std::vector<Box> boxes;
-    struct Print { juce::String text; juce::Rectangle<float> r; float h; bool bold; juce::Justification j; };
+    struct Print { juce::String text; juce::Rectangle<float> r; float h; int font; juce::Justification j; juce::Colour c; };
     std::vector<Print> prints;
     struct Scale { P2 c; float r; int count; bool numbers; };
     std::vector<Scale> scales;
     std::vector<std::pair<juce::String, juce::Rectangle<float>>> placed;
     Display display;
-    VuMeter vu;
-    juce::Rectangle<float> vuArea;
+    GrLadder ladder;
     int lastTouched = -1;
     juce::uint32 touchedAt = 0, messageAt = 0;
     juce::String msg;
@@ -183,13 +189,13 @@ public:
     explicit SrEditor(SrProcessor &);
     ~SrEditor() override;
     void resized() override;
-    void paint(juce::Graphics &g) override { g.fillAll(juce::Colour(0xff0a0a0b)); }
+    void paint(juce::Graphics &g) override { g.fillAll(juce::Colour(0xff050606)); }
     sr_ui::Panel &getPanel() { return panel; }
 private:
     SrProcessor &proc;
     juce::SharedResourcePointer<sr_ui::UiResources> resources;
     sr_ui::Panel panel;
-    szoom::Driver zoom{ *this, panel, (float)sr_ui::Panel::W, (float)sr_ui::Panel::H, juce::Colour(0xffffb347), juce::Colour(0xffeee8d6) };
+    szoom::Driver zoom{ *this, panel, (float)sr_ui::Panel::W, (float)sr_ui::Panel::H, juce::Colour(0xff00f6ff), juce::Colour(0xffd9fbfc) };
     bool ready = false;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SrEditor)
 };

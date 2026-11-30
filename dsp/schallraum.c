@@ -96,7 +96,7 @@ struct sr_s {
     float cc74;                   /* -1..1 around POST HIGH CUT's knob */
     /* the smoothed values (per sample) */
     float s_prelo, s_prehi, s_pre, s_size, s_mod, s_shim, s_hold, s_postlo, s_posthi, s_width;
-    float s_harm, s_focus, s_color, s_ring, s_comp, s_mix, s_out, s_rt, s_damp;
+    float s_harm, s_focus, s_color, s_ring, s_comp, s_mix, s_out, s_rt, s_damp, s_byp;
     float smooth, slow;           /* the one-pole coefficients (20 ms, 200 ms) */
     int ctr;                      /* (coefficients every 16 samples) */
     /* pre */
@@ -153,7 +153,7 @@ static void snap(sr_t *e)
     e->s_postlo = t[P_POST_LOW]; e->s_posthi = t[P_POST_HIGH]; e->s_width = t[P_WIDTH];
     e->s_harm = t[P_HARM]; e->s_focus = t[P_FOCUS]; e->s_color = t[P_COLOR]; e->s_ring = t[P_RING];
     e->s_comp = t[P_COMP]; e->s_mix = t[P_MIX]; e->s_out = db2lin(sr_output_db(t[P_OUTPUT]));
-    e->s_rt = sr_decay_s(t[P_DECAY]); e->s_damp = t[P_DAMP];
+    e->s_rt = sr_decay_s(t[P_DECAY]); e->s_damp = t[P_DAMP]; e->s_byp = t[P_BYPASS] > 0.5f;
     e->ctr = 0;
 }
 
@@ -299,6 +299,7 @@ void sr_process(sr_t *e, const float *inL, const float *inR, float *outL, float 
         e->s_comp = lp1(sm, e->s_comp, t[P_COMP]);
         e->s_mix = lp1(sm, e->s_mix, t[P_MIX]);
         e->s_out = lp1(sm, e->s_out, db2lin(sr_output_db(t[P_OUTPUT])));
+        e->s_byp = lp1(sm, e->s_byp, t[P_BYPASS] > 0.5f ? 1.0f : 0.0f);
         if ((e->ctr++ & 15) == 0) coefs(e);
 
         float dry[2] = { inL[s], inR ? inR[s] : inL[s] };
@@ -313,7 +314,7 @@ void sr_process(sr_t *e, const float *inL, const float *inR, float *outL, float 
             dl_write(&e->predelay[c], lp);
             float x = dl_read(&e->predelay[c], 1.0f + e->s_pre * ms);
             for (int k = 0; k < NAP; k++) x = ap_run(&e->ap[c][k], x);
-            in[c] = x * (1.0f - e->s_hold);
+            in[c] = x * (1.0f - e->s_hold) * (1.0f - e->s_byp);   /* (bypassed: nothing new goes in, the tail rings out) */
         }
         /* the tank: read (modulated), damp, lose, mix (Householder), feed */
         float o[NL], y[NL], sum = 0;
@@ -420,7 +421,9 @@ void sr_process(sr_t *e, const float *inL, const float *inR, float *outL, float 
         wet[0] = mid + side; wet[1] = mid - side;
         float mx = e->s_mix * 0.5f * PI_F;
         float gd = cosf(mx), gw = sinf(mx) * 1.25f;
-        float l = (dry[0] * gd + wet[0] * gw) * e->s_out, r = (dry[1] * gd + wet[1] * gw) * e->s_out;
+        /* bypassed: the dry signal as it came in, the tail of what went in before over it (trails) */
+        float b = e->s_byp, dg = (gd * e->s_out) * (1.0f - b) + b;
+        float l = dry[0] * dg + wet[0] * gw * e->s_out, r = dry[1] * dg + wet[1] * gw * e->s_out;
         if (!(fabsf(l) < 1.0e6f) || !(fabsf(r) < 1.0e6f)) { sr_reset(e); l = r = 0.0f; }
         outL[s] = l;
         if (outR) outR[s] = r;

@@ -21,7 +21,7 @@ struct Print { juce::Point<float> at; float size, angle; juce::uint32 seed; };  
 juce::Image groundMetal(int w, int h, float scale, juce::Colour base, juce::uint32 seed, float ox, float oy,
                         const std::vector<juce::Rectangle<float>> &wear, const std::vector<Print> &prints);
 juce::Image powderCoat(int w, int h, float scale, juce::Colour base, juce::uint32 seed, float ox, float oy,
-                       const std::vector<Print> &prints);
+                       const std::vector<Print> &prints, float sheen = 1.0f);
 juce::Image woodCheek(int w, int h, float scale, bool right, float ox);
 void scratches(juce::Graphics &g, juce::Rectangle<float> a, juce::uint32 seed, juce::Colour light, juce::Colour dark);
 
@@ -53,6 +53,11 @@ void jewel(juce::Graphics &g, juce::Point<float> c, float r, float on, juce::Col
 void neon(juce::Graphics &g, juce::Point<float> c, float r, float on, juce::uint32 seed);
 /* an engraved plate's lettering: cut into the metal, its walls dark below, catching the lamp above */
 void engraved(juce::Graphics &g, const juce::String &t, juce::Rectangle<float> r, const juce::Font &f, juce::Justification j, juce::Colour fill);
+/* a guitar pedal's footswitch (3PDT): the chrome dome, its knurled skirt, the hex nut and the washer; 136 x 136 units,
+   its shadow in it; down: the cap pressed */
+juce::Image footswitch(float scale, juce::Point<float> at, bool down);
+/* the pedalboard under the pedal: the dark loop side of the velcro */
+juce::Image velcro(int w, int h, float scale, juce::uint32 seed);
 void releaseCaches();
 
 } // namespace sr_art

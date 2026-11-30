@@ -65,8 +65,10 @@ juce_add_plugin(SchallRaum
     MICROPHONE_PERMISSION_TEXT "SCHALL&RAUM puts your audio input into its reverb.")
 
 juce_add_binary_data(SRData SOURCES
-    fonts/DejaVuSansCondensed.ttf
-    fonts/DejaVuSansCondensed-Bold.ttf)
+    fonts/SpaceGrotesk-Medium.ttf
+    fonts/SpaceGrotesk-Bold.ttf
+    fonts/JetBrainsMono-Bold.ttf
+    assets/logo.jpg)
 
 target_sources(SchallRaum PRIVATE
     src/PluginProcessor.cpp

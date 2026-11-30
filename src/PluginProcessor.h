@@ -22,6 +22,7 @@ public:
     using AudioProcessor::processBlock;
     void reset() override;
 
+    juce::AudioProcessorParameter *getBypassParameter() const override { return params[P_BYPASS]; }
     juce::AudioProcessorEditor *createEditor() override;
     bool hasEditor() const override { return true; }
 

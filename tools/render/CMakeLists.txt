@@ -18,7 +18,7 @@ set(R ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 file(STRINGS ${R}/VERSION SR_VERSION LIMIT_COUNT 1)
 set(SR_SOURCES ${R}/src/PluginProcessor.cpp ${R}/src/PluginEditor.cpp ${R}/src/Art.cpp ${R}/src/Metal.cpp
     ${R}/dsp/schallraum.c ${R}/dsp/params.c ${R}/dsp/presets.c)
-juce_add_binary_data(SRRenderData SOURCES ${R}/fonts/DejaVuSansCondensed.ttf ${R}/fonts/DejaVuSansCondensed-Bold.ttf)
+juce_add_binary_data(SRRenderData SOURCES ${R}/fonts/SpaceGrotesk-Medium.ttf ${R}/fonts/SpaceGrotesk-Bold.ttf ${R}/fonts/JetBrainsMono-Bold.ttf ${R}/assets/logo.jpg)
 set(SR_DEFS
     JucePlugin_Name="SCHALL&RAUM" JucePlugin_VersionString="${SR_VERSION}" JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=1
     JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0 JucePlugin_EditorRequiresKeyboardFocus=0

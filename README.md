@@ -28,22 +28,28 @@ VST3 for Windows, VST3 / AU / Standalone for the Mac, VST3 / LV2 / Standalone fo
 - **PRE FILTER:** LOW CUT und HIGH CUT vor dem Hall (z. B. kein Bass-Matsch im Raum), PREDELAY (0–500 ms).
 - **ROOM:** ROOM (die Größe), DECAY (0,2–40 s), DAMPING (wie schnell die Höhen verklingen), MODULATION (lässt den
   Hall leicht schweben). **SHIMMER** schiebt den Nachhall bei jedem Umlauf um SHIMMER PITCH nach oben oder unten
-  (−12, +7, +12, +19, +24 Halbtöne) – er klettert so immer weiter. **HOLD** friert den Raum ein: kein neuer Ton kommt
-  hinein, nichts verklingt; die rote Lampe leuchtet. Wieder aus: der Raum klingt normal aus.
+  (−12, +7, +12, +19, +24 Halbtöne) – er klettert so immer weiter.
 - **POST FILTER:** LOW CUT und HIGH CUT nach dem Hall. MIDI CC 74 verschiebt den HIGH CUT um die Knopfstellung herum
   (64 = so wie der Knopf steht).
 - **HARMONICS:** HARMONICS (wie viel), FOCUS (wo: 60 Hz – 8 kHz), COLOR (gerade Obertöne, warm ↔ ungerade, hell),
-  RING (ein Kamm auf FOCUS' Obertonreihe klingt mit). Die Neonröhre glimmt mit dem, was dazukommt.
+  RING (ein Kamm auf FOCUS' Obertonreihe klingt mit). Die OVERTONES-LED leuchtet mit dem, was dazukommt.
 - **COMPRESSOR:** COMPRESSION (je weiter, desto tiefer die Schwelle und höher die Ratio, Pegel wird ausgeglichen),
-  SPEED (langsam ↔ schnell). Das Zeigerinstrument zeigt die Pegelreduktion.
+  SPEED (langsam ↔ schnell). Die LED-Leiter zeigt die Pegelreduktion (1–20 dB).
 - **OUTPUT:** MIX (trocken ↔ nass), OUTPUT (−24 bis +12 dB), WIDTH (mono ↔ breit, nur der Hall).
+
+## Die Fußschalter
+
+- **ON:** schaltet das Pedal ein und aus (es ist auch der Bypass der DAW). Aus: das trockene Signal geht unverändert
+  durch, der Hall dessen, was vorher hineinging, klingt aber natürlich aus (Trails).
+- **HOLD:** friert den Raum ein – kein neuer Ton kommt hinein, nichts verklingt; die LED leuchtet. Wieder aus: der Raum
+  klingt normal aus.
 
 ## Allgemein
 
 - **Regler:** ziehen (Shift: fein), Doppelklick: Grundwert, Mausrad. **Rechtsklick:** das Menü der DAW (MIDI Learn,
-  Automation …). Jeder Regler und HOLD lassen sich automatisieren.
+  Automation …), auch auf den Fußschaltern. Jeder Regler und beide Fußschalter lassen sich automatisieren.
 - **Presets:** PREV / NEXT, ein Klick aufs Display öffnet die Liste (Rooms, Shimmer, Hold, Harmonics, Compressed und
-  deine eigenen); SAVE speichert (`Dokumente/SCHALL&RAUM/Presets`). Ein Preset lässt HOLD, wie es ist.
+  deine eigenen); SAVE speichert (`Dokumente/SCHALL&RAUM/Presets`). Ein Preset lässt HOLD und ON, wie sie sind.
 - **Fenster:** an der Ecke ziehen (bleibt gespeichert); ein Klick auf einen Sektionsnamen zoomt die Sektion heran.
 
 ## The engine

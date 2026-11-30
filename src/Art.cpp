@@ -121,7 +121,7 @@ Lit litAt(float px, float py)
 namespace sr_art {
 
 /* the lamp over the top left, in front of the panel; the eye in front of its middle */
-const Light LAMP = { 470.0f, 40.0f, 980.0f, 1000.0f, 420.0f, 2600.0f };
+const Light LAMP = { 420.0f, 60.0f, 1100.0f, 900.0f, 520.0f, 2600.0f };
 
 void releaseCaches()
 {
@@ -183,7 +183,7 @@ Image groundMetal(int w, int h, float scale, Colour base, juce::uint32 seed, flo
 }
 
 /* ----------------------------------------------------------------------------- powder coat --- */
-Image powderCoat(int w, int h, float scale, Colour base, juce::uint32 seed, float ox, float oy, const std::vector<Print> &prints)
+Image powderCoat(int w, int h, float scale, Colour base, juce::uint32 seed, float ox, float oy, const std::vector<Print> &prints, float sheen)
 {
     const int W = (int)std::lround((float)w * scale), H = (int)std::lround((float)h * scale);
     Image img(Image::ARGB, W, H, false);
@@ -205,7 +205,7 @@ Image powderCoat(int w, int h, float scale, Colour base, juce::uint32 seed, floa
                 float oil = prints.empty() ? 0.0f : oilAt(prints, fx, fy);
                 Lit L = litAt(fx + ox, fy + oy);
                 float diff = std::max(0.0f, dot3(n, L.l)), nh = std::max(0.0f, dot3(n, L.hv));
-                float spec = (0.03f + 0.12f * gloss * gloss + 0.45f * oil) * std::pow(nh, 18.0f + 90.0f * gloss + 280.0f * oil) * L.att + 0.04f * std::pow(nh, 7.0f) * L.att;
+                float spec = ((0.03f + 0.12f * gloss * gloss) * sheen + 0.45f * oil) * std::pow(nh, 18.0f + 90.0f * gloss + 280.0f * oil) * L.att + 0.04f * sheen * std::pow(nh, 7.0f) * L.att;
                 float k = (0.62f + 0.5f * diff * L.att) + (h0 - 0.5f) * 0.05f;
                 float s255 = spec * 255.0f;
                 px[(size_t)y * (size_t)W + (size_t)x] = juce::PixelARGB(255, c8(br * k + s255), c8(bg * k + s255 * 0.97f), c8(bb * k + s255 * 0.9f));
@@ -934,6 +934,129 @@ void engraved(juce::Graphics &g, const juce::String &t, juce::Rectangle<float> r
     g.setColour(Colour(0x70ffffff)); g.drawText(t, r.translated(0.0f, 1.1f), j, false);   /* (the lower wall, lit) */
     g.setColour(Colour(0xa0000000)); g.drawText(t, r.translated(0.0f, -0.7f), j, false);  /* (the upper wall, in its shadow) */
     g.setColour(fill); g.drawText(t, r, j, false);
+}
+
+
+/* ------------------------------------------------------------------------------------ the pedal --- */
+/* a chrome surface seen along its normal: what it mirrors (the dark room, the soft box over the desk, the lamp) */
+static V3 envAt(V3 r, V3 toLamp)
+{
+    float v = 0.10f + 0.22f * std::max(0.0f, r.z) + 0.08f * (0.5f + 0.5f * std::sin(r.x * 5.0f + r.y * 3.0f));
+    float box = smooth(0.62f, 0.84f, dot3(r, norm3({ -0.35f, -0.45f, 1.0f })));
+    v += 1.3f * box;
+    v += 0.55f * smooth(0.15f, 0.6f, dot3(r, norm3({ 0.8f, 0.5f, 0.6f })));          /* (a pale wall, right) */
+    v += 0.35f * smooth(0.3f, 0.8f, dot3(r, norm3({ 0.1f, 0.9f, 0.4f })));           /* (the floor, lit, in front) */
+    v += 4.0f * smooth(0.965f, 0.99f, dot3(r, toLamp));
+    float cy = 0.06f * smooth(0.0f, 0.5f, -r.y);                                   /* (the cyan of the LEDs, a hint) */
+    return { v, v + cy * 0.9f, v + cy };
+}
+
+Image footswitch(float scale, P2 at, bool down)
+{
+    if (imgCache == nullptr) imgCache = new std::map<juce::uint64, Image>();
+    juce::uint64 key = (7ull << 60) ^ ((juce::uint64)(int)(scale * 8) << 48) ^ ((juce::uint64)(int)at.x << 24) ^ (juce::uint64)(int)at.y ^ (down ? 1ull << 58 : 0);
+    if (auto it = imgCache->find(key); it != imgCache->end()) return it->second;
+    const float K = 1.7f, U = 80.0f * K;                      /* (the picture: 136 x 136 units, the switch at its centre) */
+    const int S = (int)std::ceil(U * scale);
+    Image img(Image::ARGB, S, S, true);
+    std::vector<juce::PixelARGB> px((size_t)S * (size_t)S);
+    Lit L0 = litAt(at.x, at.y);
+    const float rot = 0.23f + 0.4f * hf(hash2((int)at.x, (int)at.y, 17u));
+    const float press = down ? 1.0f : 0.0f;
+    parallelRows(S, [&](int y0, int y1) {
+        for (int y = y0; y < y1; y++)
+            for (int x = 0; x < S; x++) {
+                float r = 0, g = 0, b = 0, a = 0;
+                for (int sy = 0; sy < 2; sy++)
+                    for (int sx = 0; sx < 2; sx++) {
+                        float fx = (((float)x + 0.25f + 0.5f * (float)sx) / scale - U * 0.5f) / K, fy = (((float)y + 0.25f + 0.5f * (float)sy) / scale - U * 0.5f) / K;
+                        float cx = fx - 0.6f * press, cy = fy - 0.9f * press;        /* (the cap goes down: seen a little lower) */
+                        float rc = std::sqrt(cx * cx + cy * cy), rr = std::sqrt(fx * fx + fy * fy);
+                        /* the hex nut: its inradius 24, its corners chamfered */
+                        float ang = std::atan2(fy, fx) - rot;
+                        float sec = std::fmod(ang + 100.0f * PI / 3.0f, PI / 3.0f) - PI / 6.0f;
+                        float hexR = 24.0f / std::cos(sec);
+                        V3 n{ 0, 0, 1 };
+                        V3 base{ 0, 0, 0 };
+                        float metal = 0, cover = 1, ao = 1;
+                        if (rc < 15.0f) {                                            /* the dome: polished chrome */
+                            float R = 19.0f, h = std::sqrt(std::max(0.0f, R * R - rc * rc));
+                            n = norm3({ cx / h, cy / h, 1.0f });
+                            metal = 1;
+                            ao = 1.0f - 0.25f * smooth(12.5f, 15.0f, rc);
+                        } else if (rc < 17.0f) {                                     /* its skirt, knurled */
+                            float k = std::sin(std::atan2(cy, cx) * 48.0f);
+                            n = norm3({ cx / rc * 0.9f + k * 0.25f * -cy / rc, cy / rc * 0.9f + k * 0.25f * cx / rc, 0.55f });
+                            metal = 1; ao = 0.55f;
+                        } else if (rr < 18.6f) {                                     /* the gap: dark */
+                            base = { 0.03f, 0.03f, 0.035f }; ao = 0.4f;
+                        } else if (rr < std::min(hexR, 27.6f)) {                     /* the nut's top, its chamfer */
+                            float edge = std::min(hexR, 27.6f) - rr;
+                            if (edge < 2.2f) { float t = 1.0f - edge / 2.2f; n = norm3({ fx / rr * t * 0.9f, fy / rr * t * 0.9f, 1.0f }); }
+                            else { float gr = 0.04f * vnoise(fx * 3.0f, fy * 3.0f, 9u); n = norm3({ gr, -gr, 1.0f }); }
+                            metal = 0.82f;
+                            ao = 1.0f - 0.35f * (1.0f - smooth(18.6f, 21.0f, rr));
+                        } else if (rr < 31.0f) {                                     /* the washer: satin */
+                            float ring = 0.5f + 0.5f * std::sin(rr * 9.0f);
+                            n = norm3({ fx / rr * 0.08f, fy / rr * 0.08f, 1.0f });
+                            metal = 0.36f + 0.08f * ring;
+                            ao = 0.7f + 0.3f * smooth(27.0f, 30.0f, rr);
+                        } else cover = 0;
+                        if (cover <= 0) continue;
+                        V3 toLamp = L0.l, eye = L0.eye;
+                        float dn = dot3(eye, n);
+                        V3 refl{ 2 * dn * n.x - eye.x, 2 * dn * n.y - eye.y, 2 * dn * n.z - eye.z };
+                        V3 env = envAt(refl, toLamp);
+                        float diff = std::max(0.0f, dot3(n, toLamp));
+                        V3 col{ base.x + metal * env.x * 0.92f + (1 - metal) * 0.12f * diff, base.y + metal * env.y * 0.92f + (1 - metal) * 0.12f * diff,
+                                base.z + metal * env.z * 0.95f + (1 - metal) * 0.13f * diff };
+                        r += col.x * ao; g += col.y * ao; b += col.z * ao; a += 1;
+                    }
+                float k = a > 0 ? 1.0f / a : 0;
+                auto tone = [](float v) { return c8(255.0f * (v / (1.0f + 0.6f * v))); };
+                px[(size_t)y * (size_t)S + (size_t)x] = juce::PixelARGB(c8(a * 63.75f), tone(r * k), tone(g * k), tone(b * k));
+            }
+    });
+    copyOut(img, px, S, S);
+    /* its shadow under it, away from the lamp; drawn behind */
+    Image out(Image::ARGB, S, S, true);
+    {
+        juce::Graphics g(out);
+        g.addTransform(juce::AffineTransform::scale(scale));
+        float sx = -L0.l.x / L0.l.z * 14.0f, sy = -L0.l.y / L0.l.z * 14.0f;
+        for (int i = 0; i < 12; i++) {
+            float t = (float)i / 11.0f, rr = (31.0f + t * 9.0f) * K;
+            g.setColour(Colour::fromFloatRGBA(0, 0, 0, 0.09f * (1.0f - t)));
+            g.fillEllipse(U * 0.5f - rr + sx * (0.4f + t), U * 0.5f - rr + sy * (0.4f + t), rr * 2, rr * 2);
+        }
+    }
+    {
+        juce::Graphics g(out);
+        g.setOpacity(1.0f);
+        g.drawImageAt(img, 0, 0);
+    }
+    (*imgCache)[key] = out;
+    return out;
+}
+
+Image velcro(int w, int h, float scale, juce::uint32 seed)
+{
+    const int W = (int)std::lround((float)w * scale), H = (int)std::lround((float)h * scale);
+    Image img(Image::ARGB, W, H, false);
+    std::vector<juce::PixelARGB> px((size_t)W * (size_t)H);
+    parallelRows(H, [&](int y0, int y1) {
+        for (int y = y0; y < y1; y++)
+            for (int x = 0; x < W; x++) {
+                float fx = ((float)x + 0.5f) / scale, fy = ((float)y + 0.5f) / scale;
+                /* the pedalboard's loop side: tiny fibres, every way, a little sheen where the lamp is */
+                float f = 0.5f * vnoise(fx * 2.2f, fy * 0.7f, seed) + 0.3f * vnoise(fx * 0.8f, fy * 2.6f, seed + 1) + 0.2f * vnoise(fx * 5.0f, fy * 5.0f, seed + 2);
+                Lit L = litAt(fx, fy);
+                float k = 10.0f + 16.0f * f * f + 10.0f * L.att * smooth(0.55f, 0.9f, f);
+                px[(size_t)y * (size_t)W + (size_t)x] = juce::PixelARGB(255, c8(k), c8(k * 1.03f), c8(k * 1.07f));
+            }
+    });
+    copyOut(img, px, W, H);
+    return img;
 }
 
 } // namespace sr_art

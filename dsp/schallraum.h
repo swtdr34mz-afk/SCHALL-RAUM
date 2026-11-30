@@ -27,6 +27,7 @@ enum {
     P_HARM, P_FOCUS, P_COLOR, P_RING,
     P_COMP, P_SPEED,
     P_MIX, P_OUTPUT,
+    P_BYPASS,                     /* (the ON footswitch, the other way round: 1 = bypassed; the tail rings out) */
     SR_NPARAM
 };
 

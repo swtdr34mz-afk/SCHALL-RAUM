@@ -18,7 +18,7 @@ juce::String SrProcessor::paramId(int i)
 {
     static const char *const ids[SR_NPARAM] = { "pre_low", "pre_high", "predelay", "room", "decay", "damping", "modulation",
                                                 "shimmer", "shimmer_pitch", "hold", "post_low", "post_high", "width",
-                                                "harmonics", "focus", "color", "ring", "compression", "comp_speed", "mix", "output" };
+                                                "harmonics", "focus", "color", "ring", "compression", "comp_speed", "mix", "output", "bypass" };
     return ids[i];
 }
 
@@ -33,6 +33,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout SrProcessor::createLayout()
             juce::StringArray ch;
             for (int k = 0; k < d->count; k++) ch.add(d->choice[k]);
             layout.add(std::make_unique<juce::AudioParameterChoice>(id, name, ch, (int)d->def));
+        } else if (i == P_BYPASS) {
+            layout.add(std::make_unique<juce::AudioParameterBool>(id, name, false));
         } else if (d->kind == PK_SWITCH) {
             layout.add(std::make_unique<juce::AudioParameterChoice>(id, name, juce::StringArray{ "OFF", "ON" }, d->def > 0.5f ? 1 : 0));
         } else {
@@ -159,7 +161,7 @@ void SrProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
 void SrProcessor::applyPreset(const std::vector<float> &v)
 {
     for (int i = 0; i < SR_NPARAM; i++) {
-        if (i == P_HOLD) continue;                    /* (a preset never freezes or lets go of the tank) */
+        if (i == P_HOLD || i == P_BYPASS) continue;   /* (a preset never freezes the tank, nor switches the pedal) */
         auto *p = params[(size_t)i];
         p->setValueNotifyingHost(p->convertTo0to1(v[(size_t)i]));
     }
