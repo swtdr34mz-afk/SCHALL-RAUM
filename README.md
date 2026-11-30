@@ -48,6 +48,7 @@ VST3 for Windows, VST3 / AU / Standalone for the Mac, VST3 / LV2 / Standalone fo
 
 - **Regler:** ziehen (Shift: fein), Doppelklick: Grundwert, Mausrad. **Rechtsklick:** das Menü der DAW (MIDI Learn,
   Automation …), auch auf den Fußschaltern. Jeder Regler und beide Fußschalter lassen sich automatisieren.
+- **Tooltips:** mit der Maus über einem Regler stehen bleiben: sein Name und eine Zeile, was er tut. Das **?** öffnet das Handbuch und schaltet die Tooltips aus und wieder an (für alle swtdr34mz-Plugins).
 - **Presets:** PREV / NEXT, ein Klick aufs Display öffnet die Liste (Rooms, Shimmer, Hold, Harmonics, Compressed und
   deine eigenen); SAVE speichert (`Dokumente/SCHALL&RAUM/Presets`). Ein Preset lässt HOLD und ON, wie sie sind.
 - **Fenster:** an der Ecke ziehen (bleibt gespeichert); ein Klick auf einen Sektionsnamen zoomt die Sektion heran.

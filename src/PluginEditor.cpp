@@ -792,12 +792,21 @@ SrEditor::SrEditor(SrProcessor &p) : AudioProcessorEditor(&p), proc(p), panel(p)
     setResizeLimits(sr_ui::Panel::W * 7 / 20, sr_ui::Panel::H * 7 / 20, sr_ui::Panel::W * 3 / 2, sr_ui::Panel::H * 3 / 2);
     ready = true;
     setSize((int)std::lround(sr_ui::Panel::W * s), (int)std::lround(sr_ui::Panel::H * s));
+    addAndMakeVisible(help);
+    help.place(0.6f, 0.075f, 0.014f);
+    tips.setFinder([this](juce::Component &c, juce::Point<int> pt) -> swtd::Found {
+        juce::ignoreUnused(c, pt);
+        swtd::Found f;
+        if (auto *k = dynamic_cast<sr_ui::Control *>(&c)) { int i = k->param; if (i >= 0 && i < (int)proc.getParameters().size()) f.param = proc.param(i); }
+        return f;
+    });
 }
 
 SrEditor::~SrEditor() { SrProcessor::rememberScale(proc.uiScale.load()); }
 
 void SrEditor::resized()
 {
+    help.place(0.6f, 0.075f, 0.014f);
     float s = (float)getWidth() / (float)sr_ui::Panel::W;
     zoom.resized();
     if (ready) proc.uiScale.store(s);
