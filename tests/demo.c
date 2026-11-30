@@ -215,7 +215,7 @@ int main(void)
         for (int k = 0; k < 2; k++) {
             sr_free(e); e = sr_new(RATE);
             sr_param(e, P_MIX, 1.0f); sr_param(e, P_FOCUS, 0.4f);
-            sr_param(e, P_HARM, k ? 1.0f : 0.0f); sr_param(e, P_RING, 1.0f);
+            sr_param(e, P_HARM, 1.0f); sr_param(e, P_RING, k ? 1.0f : 0.0f);   /* (RING alone: up against none) */
             sr_set_rate(e, RATE);
             rs = 777;
             for (int i = 0; i < RATE * 4; i++) il[i] = 0.3f * noise();
@@ -228,6 +228,27 @@ int main(void)
         }
         snprintf(t, sizeof t, "RING: the comb's peaks x%.2f, between them x%.2f", pk, gap);
         check(pk > 1.6 && pk > gap * 1.4, t);
+        /* no crackle: the highs as smooth as without HARMONICS (no clicks: the kurtosis of the second difference
+           stays near that of the plain reverb, ~3) over a chord, the band on, near and above it */
+        for (int k = 0; k < 4; k++) {
+            float fv[4] = { -1.0f, 0.4f, 0.55f, 0.7f };
+            sr_free(e); e = sr_new(RATE);
+            sr_param(e, P_MIX, 1.0f); sr_param(e, P_HARM, k ? 0.9f : 0.0f); sr_param(e, P_RING, 0.8f); sr_param(e, P_COLOR, 0.6f);
+            if (k) sr_param(e, P_FOCUS, fv[k]);
+            sr_set_rate(e, RATE);
+            for (int i = 0; i < RATE * 6; i++) {
+                float tt = (float)i / RATE, ph = (float)(i % (RATE / 2)) / (RATE / 4), env = ph < 1.0f ? ph : 2.0f - ph;
+                il[i] = 0.25f * env * (sinf(6.2832f * 220.0f * tt) + 0.7f * sinf(6.2832f * 277.2f * tt) + 0.6f * sinf(6.2832f * 329.6f * tt));
+            }
+            sr_process(e, il, il, ol, or_, RATE * 6);
+            double m2 = 0, m4 = 0;
+            for (int i = RATE; i < RATE * 6; i++) { double d = ol[i] - 2.0 * ol[i - 1] + ol[i - 2]; m2 += d * d; m4 += d * d * d * d; }
+            m2 /= RATE * 5; m4 /= RATE * 5;
+            double ku = m4 / (m2 * m2);
+            if (k == 0) snprintf(t, sizeof t, "no crackle: the plain reverb's highs, kurtosis %.1f", ku);
+            else snprintf(t, sizeof t, "no crackle: HARMONICS at %.0f Hz, kurtosis %.1f", sr_focus_hz(fv[k]), ku);
+            check(ku < 6.0, t);
+        }
     }
 
     printf("the filters\n");

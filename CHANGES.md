@@ -9,6 +9,8 @@ downloads are built into it, and the website and the Discord post follow.
 - New knobs: machined aluminium, black anodized, with a knurled side, a diamond-cut edge and an engraved pointer; each one worn its own way, the ones nearer your feet more.
 - Shoe marks and scratches round the footswitches, chips and heel marks along the front edge.
 - Fix: HOLD now freezes the room for good when SHIMMER is up too (it slowly faded before).
+- SHIMMER much stronger: every line of the room is shifted on its own now, so the tail really climbs (and loses nothing on the way).
+- HARMONICS rebuilt: the overtones are shifted copies of the band round FOCUS (x2, x3, x4, x5) - clean on chords and pads, no more crackle.
 
 ## 0.1.0
 - First version: a stereo reverb with a fixed chain, every part automatable - PRE FILTER (low cut, high cut, predelay) > ROOM > POST FILTER (low cut, high cut) > HARMONICS > COMPRESSOR > OUTPUT (mix, output, width).
