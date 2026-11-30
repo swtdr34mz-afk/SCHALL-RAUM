@@ -329,7 +329,7 @@ void sr_process(sr_t *e, const float *inL, const float *inR, float *outL, float 
         }
         /* SHIMMER: in the feedback itself - each side's lines (their mean) shifted, filtered, and crossfaded in for
            what they carried; the loop never gains (the mean is never more than its lines), however much of it */
-        float sh = e->s_shim * 0.85f * (1.0f - 0.85f * e->s_hold);
+        float sh = e->s_shim * 0.85f * (1.0f - e->s_hold);   /* (held: a pure freeze - the shifter would lose a little each time round) */
         if (sh > 0.0005f) {
             for (int c = 0; c < 2; c++) {
                 float m = 0.25f * (y[c] - y[c + 2] + y[c + 4] - y[c + 6]);

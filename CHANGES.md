@@ -8,6 +8,7 @@ downloads are built into it, and the website and the Discord post follow.
 - New footswitches: real nickel 3PDT switches - washer, hex nut, threaded bushing and the cylinder cap, its top dulled and scratched by shoes.
 - New knobs: machined aluminium, black anodized, with a knurled side, a diamond-cut edge and an engraved pointer; each one worn its own way, the ones nearer your feet more.
 - Shoe marks and scratches round the footswitches, chips and heel marks along the front edge.
+- Fix: HOLD now freezes the room for good when SHIMMER is up too (it slowly faded before).
 
 ## 0.1.0
 - First version: a stereo reverb with a fixed chain, every part automatable - PRE FILTER (low cut, high cut, predelay) > ROOM > POST FILTER (low cut, high cut) > HARMONICS > COMPRESSOR > OUTPUT (mix, output, width).

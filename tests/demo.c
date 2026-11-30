@@ -140,7 +140,7 @@ int main(void)
     printf("HOLD\n");
     {
         sr_free(e); e = sr_new(RATE);
-        sr_param(e, P_DECAY, 0.35f); sr_param(e, P_MIX, 1.0f);
+        sr_param(e, P_DECAY, 0.35f); sr_param(e, P_MIX, 1.0f); sr_param(e, P_SHIMMER, 0.3f);   /* (held with shimmer on: still frozen) */
         for (int i = 0; i < N; i++) { il[i] = i < RATE ? 0.5f * noise() : 0.0f; ir[i] = i < RATE ? 0.5f * noise() : 0.0f; }
         sr_process(e, il, ir, ol, or_, RATE + RATE / 10);
         sr_param(e, P_HOLD, 1.0f);
