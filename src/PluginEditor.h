@@ -63,6 +63,7 @@ public:
     float diameter() const;
     Kind kind;
     juce::uint32 variant;
+    float wear = 0.3f;
 private:
     float startV = 0;
 };

@@ -25,7 +25,7 @@ constexpr float BEVEL = 16.0f, ENC_R = 42.0f;
 constexpr float BOX_Y = 280.0f, BOX_B = 740.0f, RA = 392.0f, RB = 556.0f, RC = 678.0f, FLOW_Y = 510.0f;
 constexpr float PRE_X0 = 74, PRE_X1 = 260, ROOM_X0 = 282, ROOM_X1 = 778, POST_X0 = 800, POST_X1 = 986;
 constexpr float HARM_X0 = 1008, HARM_X1 = 1276, COMP_X0 = 1298, COMP_X1 = 1504, OUT_X0 = 1526, OUT_X1 = 1692;
-constexpr float FS_Y = 896.0f, FS_LED = 772.0f, FS_ON = 600.0f, FS_HOLD = 1200.0f;
+constexpr float FS_K = 1.9f, FS_Y = 916.0f, FS_LED = 768.0f, FS_ON = 600.0f, FS_HOLD = 1200.0f;
 inline float mid(float a, float b) { return (a + b) * 0.5f; }
 
 /* a 5 x 7 dot-matrix character set (the display) */
@@ -130,35 +130,30 @@ float Knob::diameter() const { return kind == MAIN ? 62.0f : kind == BIG ? 82.0f
 
 void Knob::paint(juce::Graphics &g)
 {
-    float d = diameter();
-    auto c = getBounds().toFloat().getCentre();
-    auto imgs = sr_art::knob(d, c, variant, ART);
-    float size = imgs.size;
-    juce::Rectangle<float> r(((float)getWidth() - size) * 0.5f, ((float)getHeight() - size) * 0.5f, size, size);
-    float cxx = r.getCentreX(), cyy = r.getCentreY(), R = d * 0.5f;
-    g.setOpacity(1.0f); g.drawImage(imgs.body, r, juce::RectanglePlacement::stretchToFit);
+    /* the machined knob, traced (its picture fills this component); the pointer engraved into its top and painted */
+    const float R = diameter() * 0.5f, Hk = 0.62f * R;
+    auto img = sr_metal::knob(R, (int)(variant & 0x7fff), wear, FACE, ART);
+    g.setOpacity(1.0f);
+    g.drawImage(img, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
+    const float cxx = R + 14.0f, cyy = R + Hk * 0.5f + 6.0f - Hk * 0.5f;      /* (the top's centre: half its height up) */
     float norm = value() / std::max(0.001f, hi());
     float a = -0.75f * PI + 1.5f * PI * norm;
     float s = std::sin(a), co = -std::cos(a);
-    float wear = (float)((variant >> 7) & 255) / 255.0f;
-    float w = d * 0.075f;
-    g.setColour(Colour(0x60000000));
-    g.drawLine(cxx + s * R * 0.16f, cyy + co * R * 0.16f + 0.5f, cxx + s * R * 0.8f, cyy + co * R * 0.8f + 0.5f, w + 0.8f);
-    /* the pointer: painted in the print's white-cyan, a little worn on the old ones */
-    Colour paintC = TEXT.interpolatedWith(Colour(0xffc9dcdc), wear * 0.6f);
-    juce::Path ptr;
-    ptr.startNewSubPath(cxx + s * R * 0.16f, cyy + co * R * 0.16f);
-    ptr.lineTo(cxx + s * R * 0.71f, cyy + co * R * 0.71f);
-    g.setColour(paintC.withAlpha(0.95f));
-    g.strokePath(ptr, juce::PathStrokeType(w, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setColour(paintC.withMultipliedBrightness(0.62f).withAlpha(0.85f - 0.4f * wear));
-    g.drawLine(cxx + s * R * 0.71f, cyy + co * R * 0.71f, cxx + s * R * 0.8f, cyy + co * R * 0.8f, w * 0.9f);
-    if (wear > 0.6f) {
-        g.setColour(Colour(0xff161616));
-        float t = 0.4f + 0.25f * wear;
-        g.fillEllipse(cxx + s * R * t - w * 0.3f, cyy + co * R * t - w * 0.3f, w * 0.6f, w * 0.6f);
+    float w = juce::jmax(1.6f, R * 0.085f);
+    P2 p0(cxx + s * R * 0.2f, cyy + co * R * 0.2f), p1(cxx + s * R * 0.78f, cyy + co * R * 0.78f);
+    /* the groove: its far wall in shadow, its near wall catching the lamp */
+    g.setColour(Colour(0xe0000000)); g.drawLine(p0.x, p0.y - 0.5f, p1.x, p1.y - 0.5f, w + 1.2f);
+    g.setColour(Colour(0x30ffffff)); g.drawLine(p0.x, p0.y + 0.8f, p1.x, p1.y + 0.8f, w * 0.6f);
+    /* the paint in it, worn thin along the way on the old ones */
+    Colour paintC = TEXT.interpolatedWith(Colour(0xffbcd4d6), wear * 0.5f);
+    juce::Random rnd((juce::int64)variant);
+    const int segs = 8;
+    for (int i = 0; i < segs; i++) {
+        float t0 = (float)i / segs, t1 = (float)(i + 1) / segs;
+        float worn = wear * rnd.nextFloat();
+        g.setColour(paintC.withAlpha(juce::jlimit(0.25f, 1.0f, 0.97f - worn * 0.75f)));
+        g.drawLine(p0.x + (p1.x - p0.x) * t0, p0.y + (p1.y - p0.y) * t0, p0.x + (p1.x - p0.x) * t1, p0.y + (p1.y - p0.y) * t1, w * 0.72f);
     }
-    g.setOpacity(1.0f); g.drawImage(imgs.gloss, r, juce::RectanglePlacement::stretchToFit);
 }
 
 void Knob::mouseDown(const juce::MouseEvent &e) { if (hostMenu(e)) return; startV = value(); begin(); }
@@ -187,10 +182,10 @@ void Knob::mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetail
 /* ------------------------------------------------------------------------------- footswitch --- */
 void FootSwitch::paint(juce::Graphics &g)
 {
-    auto c = getLocalBounds().toFloat().getCentre();
-    auto img = sr_art::footswitch(ART, getBounds().toFloat().getCentre(), down);
+    /* traced, drawn 1.9 times its units (a real 3PDT footswitch on a pedal this size) */
+    auto img = sr_metal::footswitch(down, param == P_HOLD ? 3 : 1, FACE, ART * FS_K);
     g.setOpacity(1.0f);
-    g.drawImage(img, juce::Rectangle<float>(c.x - 68.0f, c.y - 68.0f, 136.0f, 136.0f), juce::RectanglePlacement::stretchToFit);
+    g.drawImage(img, getLocalBounds().toFloat(), juce::RectanglePlacement::stretchToFit);
 }
 void FootSwitch::mouseDown(const juce::MouseEvent &e)
 {
@@ -319,18 +314,20 @@ Knob *Panel::knob(int pr, Knob::Kind k, P2 c, const juce::String &label)
     juce::uint32 v = (juce::uint32)((int)(c.x * 7.0f + c.y * 13.0f) * 2654435761u) ^ 0x5A11u;
     auto *kn = new Knob(*this, pr, k, v);
     owned.emplace_back(kn); controls.push_back(kn); addAndMakeVisible(kn);
-    float s = kn->diameter() + 34.0f;
-    kn->setBounds(juce::Rectangle<float>(c.x - s * 0.5f, c.y - s * 0.5f, s, s).toNearestInt());
-    float d = kn->diameter();
+    float d = kn->diameter(), R = d * 0.5f, Hk = 0.62f * R;
+    /* worn: each its own, the lower ones (nearer the feet) more */
+    kn->wear = juce::jlimit(0.05f, 1.0f, 0.15f + 0.45f * (float)((v >> 9) & 255) / 255.0f + (c.y > 500.0f ? 0.2f : 0.0f) + (c.y > 640.0f ? 0.1f : 0.0f));
+    kn->setBounds(juce::Rectangle<float>(c.x - R - 14.0f, c.y - R - Hk * 0.5f - 6.0f, 2.0f * R + 34.0f, 2.0f * R + Hk * 0.5f + 26.0f).toNearestInt());
     const sr_param_t *info = sr_param_info(pr);
     int count = info->kind == PK_CHOICE ? info->count : k == Knob::SMALL ? 9 : k == Knob::BIG ? 21 : 11;
     scales.push_back({ c, d * 0.5f + (k == Knob::SMALL ? 6.0f : 8.0f), count, k != Knob::SMALL && info->kind != PK_CHOICE });
     juce::Rectangle<float> lr = k == Knob::SMALL ? juce::Rectangle<float>(c.x - 60, c.y - d * 0.5f - 36, 120, 22)
                                                  : juce::Rectangle<float>(c.x - 66, c.y - d * 0.5f - 58, 132, 40);
+    lr = lr.translated(0.0f, -Hk * 0.5f);                    /* (the knob's top stands higher: seen from the front) */
     if (pr == P_SHIM_PITCH) lr = lr.translated(0.0f, -20.0f);   /* (room for the +12 over it) */
     if (label.isNotEmpty())
         prints.push_back({ label, lr, k == Knob::SMALL ? 16.0f : 17.5f, 1, juce::Justification::centredBottom, TEXT });
-    placed.push_back({ "knob " + srParamName(pr), juce::Rectangle<float>(c.x - d * 0.5f - 9, c.y - d * 0.5f - 9, d + 18, d + 18) });
+    placed.push_back({ "knob " + srParamName(pr), juce::Rectangle<float>(c.x - d * 0.5f - 9, c.y - d * 0.5f - 9 - Hk * 0.5f, d + 18, d + 18 + Hk * 0.5f) });
     if (label.isNotEmpty()) placed.push_back({ "label " + srParamName(pr), lr });
     return kn;
 }
@@ -339,8 +336,8 @@ FootSwitch *Panel::footSwitch(int pr, P2 c, bool inverted, const juce::String &l
 {
     auto *f = new FootSwitch(*this, pr, inverted);
     owned.emplace_back(f); controls.push_back(f); addAndMakeVisible(f);
-    f->setBounds(juce::Rectangle<float>(c.x - 70, c.y - 70, 140, 140).toNearestInt());
-    placed.push_back({ "footswitch " + label, juce::Rectangle<float>(c.x - 53, c.y - 53, 106, 106) });
+    f->setBounds(juce::Rectangle<float>(c.x - 40.0f * FS_K, c.y - 60.0f * FS_K, 88.0f * FS_K, 106.0f * FS_K).toNearestInt());
+    placed.push_back({ "footswitch " + label, juce::Rectangle<float>(c.x - 25.0f * FS_K, c.y - 46.0f * FS_K, 50.0f * FS_K, 71.0f * FS_K) });
     auto *l = light({ c.x, FS_LED }, 7.0f, CYAN);
     l->level = [f] { return f->lit() ? 1.0f : 0.0f; };
     juce::Rectangle<float> lr(c.x - 90, FS_LED + 18, 180, 26), sr(c.x - 120, FS_LED + 44, 240, 16);
@@ -615,6 +612,52 @@ void Panel::paintBackground(juce::Graphics &g)
         g.drawRoundedRectangle(ENC.reduced(3.0f), ENC_R - 3.0f, 2.2f);
         g.setColour(Colour(0x22ffffff)); g.drawRoundedRectangle(ENC.reduced(BEVEL + 0.5f), ENC_R - BEVEL, 0.8f);
         scratches(g, ENC.reduced(BEVEL), 0x5C7Du, Colour(0x26ffffff), Colour(0x30000000));
+        /* the shoes: round each footswitch, black rubber marks and scratches in the paint where soles slid off it;
+           along the front edge, heel marks and a few chips where the bare aluminium shows */
+        for (float fx : { FS_ON, FS_HOLD }) {
+            juce::Random r((juce::int64)(fx * 13.0f));
+            for (int i = 0; i < 12; i++) {
+                /* a rubber mark: a short smear, soft at its edges, darkest along its middle */
+                float a = juce::MathConstants<float>::pi * (-0.15f + 1.3f * r.nextFloat()), rad = 60.0f + 70.0f * r.nextFloat();
+                P2 c0(fx + std::cos(a) * rad, FS_Y + 4.0f + std::sin(a) * rad * 0.8f);
+                if (c0.y < FS_LED + 76.0f) continue;                          /* (not over the print) */
+                float len = 10.0f + 22.0f * r.nextFloat(), dir = a + juce::MathConstants<float>::halfPi + (r.nextFloat() - 0.5f) * 0.8f;
+                float wd = 3.0f + 6.0f * r.nextFloat(), al = 0.05f + 0.07f * r.nextFloat();
+                juce::Path m;
+                m.startNewSubPath(c0);
+                m.quadraticTo(c0 + P2(std::cos(dir) * len * 0.5f, std::sin(dir) * len * 0.5f) + P2(r.nextFloat() - 0.5f, r.nextFloat() - 0.5f) * 5.0f,
+                              c0 + P2(std::cos(dir) * len, std::sin(dir) * len));
+                for (int k = 3; k >= 1; k--) {
+                    g.setColour(Colour(0xff030303).withAlpha(al));
+                    g.strokePath(m, juce::PathStrokeType(wd * (float)k / 3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                }
+            }
+            for (int i = 0; i < 30; i++) {
+                float a = juce::MathConstants<float>::pi * (-0.2f + 1.4f * r.nextFloat()), rad = 50.0f + 90.0f * r.nextFloat();
+                P2 c0(fx + std::cos(a) * rad, FS_Y + std::sin(a) * rad * 0.8f);
+                if (c0.y < FS_LED + 70.0f) continue;
+                float dir = a + juce::MathConstants<float>::halfPi + (r.nextFloat() - 0.5f) * 0.6f, len = 4.0f + 22.0f * r.nextFloat() * r.nextFloat();
+                g.setColour(Colour(0xffb8bfc2).withAlpha(0.12f + 0.25f * r.nextFloat()));
+                g.drawLine(c0.x, c0.y, c0.x + std::cos(dir) * len, c0.y + std::sin(dir) * len, 0.3f + 0.4f * r.nextFloat());
+                g.setColour(Colour(0x50000000));
+                g.drawLine(c0.x + 0.3f, c0.y + 0.5f, c0.x + std::cos(dir) * len + 0.3f, c0.y + std::sin(dir) * len + 0.5f, 0.3f);
+            }
+        }
+        {
+            juce::Random r(0xC41Bu);
+            for (int i = 0; i < 9; i++) {                                     /* chips on the front edge: bare metal */
+                float x = ENC.getX() + 80.0f + r.nextFloat() * (ENC.getWidth() - 160.0f), y = ENC.getBottom() - 2.0f - r.nextFloat() * 10.0f;
+                float w = 1.5f + 5.0f * r.nextFloat(), h = 1.0f + 2.5f * r.nextFloat();
+                g.setColour(Colour(0xffa9adb0).withAlpha(0.55f + 0.35f * r.nextFloat())); g.fillEllipse(x, y, w, h);
+                g.setColour(Colour(0x90000000)); g.fillEllipse(x + 0.6f, y + h * 0.5f, w, h * 0.6f);
+            }
+            for (int i = 0; i < 6; i++) {                                     /* heel marks along it */
+                float x = ENC.getX() + 120.0f + r.nextFloat() * (ENC.getWidth() - 240.0f), y = ENC.getBottom() - 6.0f - r.nextFloat() * 18.0f;
+                juce::Path m; m.startNewSubPath(x, y); m.quadraticTo(x + 14.0f, y - 4.0f + r.nextFloat() * 6.0f, x + 26.0f + 20.0f * r.nextFloat(), y + r.nextFloat() * 4.0f);
+                g.setColour(Colour(0xff030303).withAlpha(0.25f + 0.25f * r.nextFloat()));
+                g.strokePath(m, juce::PathStrokeType(1.5f + 3.0f * r.nextFloat(), juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            }
+        }
     }
     g.setColour(Colour(0xff000000)); g.drawRoundedRectangle(ENC.expanded(0.5f), ENC_R, 1.2f);
     auto ink = [](Colour c, float a) { return c.withMultipliedAlpha(juce::jlimit(0.0f, 1.0f, a)); };

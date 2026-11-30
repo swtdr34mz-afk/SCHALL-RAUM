@@ -12,6 +12,6 @@ downloads are built into it, and the website and the Discord post follow.
 - COMPRESSOR: one COMPRESSION dial (threshold, ratio and make-up together) and SPEED, with an LED ladder for the gain reduction.
 - MIDI CC 74 moves the post filter's high cut around its knob; right-click any control for the host's menu (MIDI learn, automation).
 - 16 presets (KATHEDRALE, KELLERLOCH, EISPALAST, HIMMELSLEITER, EINGEFROREN, GLOCKENTURM, OBERTONSAENGER, DRUCKKAMMER ...); save your own.
-- The look: a big stereo pedal on the pedalboard - matte black die-cast box in the swtdr34mz colours (cyan on black), chrome footswitches, cyan LEDs and display, each knob its own; section zoom, the window's size kept.
+- The look: a big stereo pedal on the pedalboard - matte black die-cast box in the swtdr34mz colours (cyan on black), nickel 3PDT footswitches with shoe-worn caps, machined black anodized knobs with diamond-cut edges (each worn its own way), cyan LEDs and display; section zoom, the window's size kept.
 - VST3 for Windows, VST3 / AU / Standalone for the Mac (with an installer), VST3 / LV2 / Standalone for Linux.
 - Built on an idea from a user of the plugins - thank you!
