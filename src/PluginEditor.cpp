@@ -741,9 +741,13 @@ void Panel::paintBackground(juce::Graphics &g)
         g.drawText(e.text, e.r, juce::Justification::centred);
     }
     for (auto &p : prints) {
-        g.setFont(p.font == 2 ? F.code(p.h) : p.font == 1 ? F.heavy(p.h) : F.label(p.h));
+        /* (the small print a size up: readable on a 1080p screen, the window at ~85 %; its box grows around its
+           middle, so the print stays where it was) */
+        const float h = p.h < 11.0f ? p.h * 1.35f : p.h < 14.0f ? p.h * 1.12f : p.h;
+        auto r = p.r.withSizeKeepingCentre(p.r.getWidth(), p.r.getHeight() + (h - p.h) * 2.0f);
+        g.setFont(p.font == 2 ? F.code(h) : p.font == 1 ? F.heavy(h) : F.label(h));
         g.setColour(p.c);
-        g.drawFittedText(p.text, p.r.toNearestInt(), p.j, 2, 0.85f);
+        g.drawFittedText(p.text, r.toNearestInt(), p.j, 2, 0.8f);
     }
     /* the foot of the face */
     g.setFont(F.code(12.5f)); g.setColour(MUTED);
