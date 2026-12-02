@@ -256,7 +256,7 @@ inline void fitToScreen(juce::Component &ed)
         if (d == nullptr || c.getWidth() <= 0 || c.getHeight() <= 0)
             return;
         const auto a = d->userArea;
-        const double maxW = a.getWidth() * 0.86, maxH = a.getHeight() * 0.78;
+        const double maxW = a.getWidth() - 16.0, maxH = a.getHeight() - 64.0;   /* only when it truly does not fit */
         const double k = juce::jmin(1.0, maxW / c.getWidth(), maxH / c.getHeight());
         if (k < 0.999)
             c.setSize(juce::jmax(1, (int)std::floor(c.getWidth() * k)), juce::jmax(1, (int)std::floor(c.getHeight() * k)));
