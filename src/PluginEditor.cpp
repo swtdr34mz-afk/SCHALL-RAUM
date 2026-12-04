@@ -529,6 +529,7 @@ void Panel::updateDisplay()
 
 void Panel::timerCallback()
 {
+    if (int p = watch.poll(proc); p >= 0 && p < SR_NPARAM) touched(p);
     for (auto *c : controls) if (c->changed()) c->repaint();
     for (auto *l : lights) {
         float v = l->level ? l->level() : 0.0f;

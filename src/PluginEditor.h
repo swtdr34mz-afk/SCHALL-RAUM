@@ -141,6 +141,7 @@ public:
     ~Panel() override;
     void paint(juce::Graphics &) override;
     void touched(int index);
+    swtd::ParamWatch watch;  /* (controller and automation moves show in the display too) */
     void message(const juce::String &m);
     void refresh() { timerCallback(); }
     static std::function<juce::uint32()> clock;
