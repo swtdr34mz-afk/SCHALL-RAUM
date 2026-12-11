@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <cmath>
+#include "SwtdFolder.h"
 
 /* ------------------------------------------------------------------------------- parameters --- */
 juce::String srValueText(int i, float v)
@@ -67,7 +68,7 @@ SrProcessor::~SrProcessor() { sr_free(engine); }
 static juce::File settingsFile() { return SrProcessor::userFolder().getChildFile("settings.xml"); }
 juce::File SrProcessor::userFolder()
 {
-    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("SCHALL&RAUM");
+    return swtd::folder::of("SCHALL&RAUM");
 }
 float SrProcessor::lastScale()
 {
