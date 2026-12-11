@@ -9,6 +9,7 @@
  * Drawn at 1800 x 1040 and scaled to the window. */
 #pragma once
 #include "TipsText.h"
+#include "ManualText.h"
 #include "PluginProcessor.h"
 #include "SectionZoom.h"
 

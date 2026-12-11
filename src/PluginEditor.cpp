@@ -797,6 +797,7 @@ SrEditor::SrEditor(SrProcessor &p) : AudioProcessorEditor(&p), proc(p), panel(p)
     setResizeLimits(sr_ui::Panel::W * 7 / 20, sr_ui::Panel::H * 7 / 20, sr_ui::Panel::W * 3 / 2, sr_ui::Panel::H * 3 / 2);
     ready = true;
     setSize((int)std::lround(sr_ui::Panel::W * s), (int)std::lround(sr_ui::Panel::H * s));
+    help.withManual(kManual, juce::String::fromUTF8("SCHALL&RAUM"));
     addAndMakeVisible(help);
     help.place(0.6f, 0.075f, 0.014f);
     swtd::fitToScreen(*this);   /* never larger than the screen it opens on */
