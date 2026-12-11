@@ -62,7 +62,10 @@ juce_add_plugin(SchallRaum
     AU_MAIN_TYPE kAudioUnitType_MusicEffect
     LV2URI "https://github.com/swtdr34mz-afk/SCHALL-RAUM"
     MICROPHONE_PERMISSION_ENABLED TRUE
-    MICROPHONE_PERMISSION_TEXT "SCHALL&RAUM puts your audio input into its reverb.")
+    MICROPHONE_PERMISSION_TEXT "SCHALL&RAUM puts your audio input into its reverb."
+    # the standalone's Audio/MIDI settings have a "Bluetooth MIDI" button; without this text macOS kills the app
+    BLUETOOTH_PERMISSION_ENABLED TRUE
+    BLUETOOTH_PERMISSION_TEXT "SCHALL-RAUM uses Bluetooth to connect Bluetooth MIDI keyboards and controllers.")
 
 juce_add_binary_data(SRData SOURCES
     fonts/SpaceGrotesk-Medium.ttf
