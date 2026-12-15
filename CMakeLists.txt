@@ -27,7 +27,7 @@ else()
     include(FetchContent)
     FetchContent_Declare(juce
         GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-        GIT_TAG 8.0.9
+        GIT_TAG 8.0.15
         GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(juce)
 endif()
@@ -45,6 +45,7 @@ endif()
 
 # PLUGIN_NAME is what the hosts show; PRODUCT_NAME the files' name (no '&' in file names and installers)
 juce_add_plugin(SchallRaum
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/res/icon.png"    # the app icon (tools/icon/make_icon.py in swtd-common)
     PLUGIN_NAME "SCHALL&RAUM"
     PRODUCT_NAME "SCHALL-RAUM"
     COMPANY_NAME "swtdr34mz"
