@@ -184,8 +184,52 @@ int main(void)
         char t[120];
         snprintf(t, sizeof t, "+1 OCT: 880 Hz against 440 Hz in the tail %.3f (without shimmer %.3f)", up, base);
         check(up > base * 20.0 && up > 0.2 && up_s < 2.0, t);
-        snprintf(t, sizeof t, "-1 OCT: 220 Hz in the tail x%.1f", down);
-        check(down > 20.0, t);
+        /* (one note alone sits on or between the tank's modes by chance: the octave below over seven of them) */
+        double sub = 0, none = 0;
+        for (int q = 0; q < 14; q++) {
+            float f = 392.0f + 14.0f * (float)(q / 2);
+            sr_free(e); e = sr_new(RATE);
+            sr_param(e, P_MIX, 1.0f); sr_param(e, P_DECAY, 0.6f); sr_param(e, P_MOD, 0.0f); sr_param(e, P_DAMP, 0.1f);
+            if (q & 1) { sr_param(e, P_SHIMMER, 0.6f); sr_param(e, P_SHIM_PITCH, SP_DOWN_OCT); }
+            sr_set_rate(e, RATE);
+            for (int i = 0; i < RATE * 2; i++) il[i] = 0.4f * sinf(2.0f * 3.14159265f * f * (float)i / RATE);
+            sr_process(e, il, il, ol, or_, RATE * 2);
+            double lv = tone(ol + RATE, RATE, f * 0.5);
+            if (q & 1) sub += lv * lv; else none += lv * lv;
+        }
+        snprintf(t, sizeof t, "-1 OCT: the octave below x%.0f (at 440 Hz x%.1f)", sqrt(sub / (none + 1e-20)), down);
+        check(sqrt(sub) > 20.0 * sqrt(none) && sqrt(sub) > 1e-3, t);
+    }
+
+    printf("the diffusion\n");
+    {
+        /* a click is a dense wash early on: how many samples lie outside the standard deviation (Gaussian noise: 1.0) */
+        static const float ROOM[3] = { 0.1f, 0.5f, 0.95f };
+        for (int q = 0; q < 3; q++) {
+            sr_free(e); e = sr_new(RATE);
+            sr_param(e, P_MIX, 1.0f); sr_param(e, P_ROOM, ROOM[q]); sr_param(e, P_PREDELAY, 0.0f); sr_set_rate(e, RATE);
+            for (int i = 0; i < RATE; i++) il[i] = 0.0f;
+            il[0] = 1.0f;
+            sr_process(e, il, il, ol, or_, RATE);
+            const int w = RATE / 100, c0 = RATE * 50 / 1000;
+            double s2 = 0; int out = 0;
+            for (int i = c0 - w; i < c0 + w; i++) s2 += (double)ol[i] * ol[i];
+            s2 = sqrt(s2 / (2 * w));
+            for (int i = c0 - w; i < c0 + w; i++) out += fabsf(ol[i]) > s2;
+            double dn = out / (2.0 * w) / 0.3173;
+            char t[120];
+            snprintf(t, sizeof t, "ROOM %.2f: echo density 50 ms after a click %.2f", ROOM[q], dn);
+            check(dn > 0.7, t);
+        }
+        /* a sound on the left starts on the left */
+        sr_free(e); e = sr_new(RATE);
+        sr_param(e, P_MIX, 1.0f); sr_param(e, P_PREDELAY, 0.0f); sr_set_rate(e, RATE);
+        static float zero[RATE];
+        sr_process(e, il, zero, ol, or_, RATE);
+        double a = rms(ol, RATE / 12), b = rms(or_, RATE / 12);
+        char t[120];
+        snprintf(t, sizeof t, "hard left: the start of the room %.1f dB louder on the left", 20.0 * log10(a / (b + 1e-12)));
+        check(a > b * 1.5, t);
     }
 
     printf("HARMONICS\n");

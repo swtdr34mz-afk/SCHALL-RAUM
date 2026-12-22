@@ -7,6 +7,7 @@ raises the version, renames "## Unreleased" to it, builds the downloads into the
 Discord post follow.
 
 ## Unreleased
+- Sound: a new, denser start of the reverb - a hit is a smooth wash at once instead of single grains, most of all in big rooms; the decay times, the levels and the place of a sound in the stereo picture stay as they were. <!-- no-announce -->
 
 ## 1.2
 - Fix: knobs and the mouse wheel send the DAW one clean automation move each (no stuck touch, no jagged curve); trackpad scrolling no longer races; the phone remote keeps the order of quick moves. <!-- no-announce -->
