@@ -8,8 +8,11 @@
 
 #define PI_F 3.14159265f
 #define NL 8                      /* the tank's lines */
-#define NAP 4                     /* diffusers per side */
+#define NDF 5                     /* the diffuser's steps */
 #define MAX_RATE 192000.0f
+#ifndef EARLY
+#define EARLY 0.14f               /* the diffused start in the output */
+#endif
 
 /* ------------------------------------------------------------------------------ the pieces --- */
 static float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
@@ -55,7 +58,6 @@ static int dl_alloc(dl_t *d, int len)
 }
 static void dl_clear(dl_t *d) { if (d->b) memset(d->b, 0, sizeof(float) * (size_t)(d->mask + 1)); }
 static void dl_write(dl_t *d, float x) { d->b[d->w] = x; d->w = (d->w + 1) & d->mask; }
-static float dl_tap(const dl_t *d, int k) { return d->b[(d->w - 1 - k) & d->mask]; }   /* (k samples back) */
 static float dl_read(const dl_t *d, float delay)         /* (delay >= 1 sample; read before this sample's write) */
 {
     if (delay < 1.0f) delay = 1.0f;
@@ -68,14 +70,14 @@ static float dl_read(const dl_t *d, float delay)         /* (delay >= 1 sample; 
     return ((c3 * f + c2) * f + c1) * f + x0;
 }
 
-/* a diffuser: a Schroeder allpass */
-typedef struct { dl_t d; int len; float g; } ap_t;
-static float ap_run(ap_t *a, float x)
+/* the diffuser's mix: a 4 x 4 Hadamard matrix for each side (even channels left, odd right: a sound keeps its place),
+ * energy kept - every channel into every other of its side */
+static void hadamard2(float *v)
 {
-    float z = dl_tap(&a->d, a->len - 1);
-    float w = x - a->g * z;
-    dl_write(&a->d, w);
-    return z + a->g * w;
+    for (int c = 0; c < 2; c++) {
+        float a = v[c] + v[c + 2], b = v[c] - v[c + 2], d = v[c + 4] + v[c + 6], g = v[c + 4] - v[c + 6];
+        v[c] = 0.5f * (a + d); v[c + 2] = 0.5f * (b + g); v[c + 4] = 0.5f * (a - d); v[c + 6] = 0.5f * (b - g);
+    }
 }
 
 /* a pitch shifter: two taps sliding through a window, crossfaded */
@@ -105,7 +107,8 @@ struct sr_s {
     svfc_t c_prelo, c_prehi;
     dl_t predelay[2];
     /* the tank */
-    ap_t ap[2][NAP];
+    dl_t dif[NDF][NL];            /* the DIFFUSER: 8 channels, 5 steps of short delays, mixed after each step */
+    float dbase[NDF][NL], dflip[NDF][NL];
     dl_t line[NL];
     float base[NL];               /* the lines' lengths at size 1 (samples) */
     float lfo[NL], lfo_inc[NL];
@@ -141,9 +144,9 @@ void sr_reset(sr_t *e)
         memset(&e->h_band[c], 0, sizeof(svf_t)); memset(&e->h_hp[c], 0, sizeof(svf_t));
         dl_clear(&e->predelay[c]); dl_clear(&e->comb[c]); memset(&e->h_lp[c], 0, sizeof(svf_t));
         for (int k = 0; k < 4; k++) dl_clear(&e->hshift[c][k].d);
-        for (int k = 0; k < NAP; k++) dl_clear(&e->ap[c][k].d);
         e->h_env[c] = e->h_dc[c] = e->comb_lp[c] = 0;
     }
+    for (int k = 0; k < NDF; k++) for (int i = 0; i < NL; i++) dl_clear(&e->dif[k][i]);
     for (int i = 0; i < NL; i++) { dl_clear(&e->line[i]); dl_clear(&e->shift[i].d); e->lp[i] = e->dc[i] = e->shim_hp[i] = e->shim_lp[i] = 0; }
     e->env_db = -120.0f; e->gr_db = 0;
     e->h_lev = e->m_in = e->m_out = e->m_tank = 0;
@@ -170,13 +173,6 @@ void sr_set_rate(sr_t *e, float rate)
     float ms = rate / 1000.0f;
     for (int c = 0; c < 2; c++) {
         dl_alloc(&e->predelay[c], (int)(510.0f * ms));
-        /* the diffusers: short, prime-ish, the two sides a little apart */
-        static const float apms[2][NAP] = { { 4.71f, 3.59f, 12.73f, 9.31f }, { 5.13f, 3.17f, 11.87f, 8.63f } };
-        for (int k = 0; k < NAP; k++) {
-            e->ap[c][k].len = (int)(apms[c][k] * ms);
-            e->ap[c][k].g = k < 2 ? 0.72f : 0.62f;
-            dl_alloc(&e->ap[c][k].d, e->ap[c][k].len + 2);
-        }
         dl_alloc(&e->comb[c], (int)(rate / 50.0f) + 8);
         for (int k = 0; k < 4; k++) {                               /* (long windows: smooth, no flutter to hear) */
             e->hshift[c][k].win = (0.09f + 0.011f * (float)k + 0.006f * (float)c) * rate;
@@ -184,6 +180,18 @@ void sr_set_rate(sr_t *e, float rate)
             dl_alloc(&e->hshift[c][k].d, (int)(e->hshift[c][k].win + 8.0f));
         }
     }
+    /* the diffuser: each channel its own length in its step (one from each eighth of it), the polarities mixed; at ROOM 1
+       the steps span 5 to 26 ms, and they shrink and grow with the room */
+    static const float dms[NDF] = { 5.0f, 8.0f, 12.0f, 18.0f, 26.0f };
+    uint32_t rn = 0x2468ACE1u;
+    for (int k = 0; k < NDF; k++)
+        for (int i = 0; i < NL; i++) {
+            rn ^= rn << 13; rn ^= rn >> 17; rn ^= rn << 5;
+            e->dbase[k][i] = dms[k] * ((float)i + 0.15f + 0.7f * (float)(rn >> 8) / 16777216.0f) / (float)NL * ms;
+            rn ^= rn << 13; rn ^= rn >> 17; rn ^= rn << 5;
+            e->dflip[k][i] = rn & 0x10000u ? -1.0f : 1.0f;
+            dl_alloc(&e->dif[k][i], (int)(e->dbase[k][i] * 1.4f + 8.0f));
+        }
     /* the tank's lines: mutually prime-ish lengths, a hall at size 1 */
     static const float lms[NL] = { 29.71f, 37.13f, 41.11f, 43.73f, 53.29f, 59.91f, 67.13f, 73.31f };
     for (int i = 0; i < NL; i++) {
@@ -218,8 +226,8 @@ void sr_free(sr_t *e)
     for (int c = 0; c < 2; c++) {
         free(e->predelay[c].b); free(e->comb[c].b);
         for (int k = 0; k < 4; k++) free(e->hshift[c][k].d.b);
-        for (int k = 0; k < NAP; k++) free(e->ap[c][k].d.b);
     }
+    for (int k = 0; k < NDF; k++) for (int i = 0; i < NL; i++) free(e->dif[k][i].b);
     for (int i = 0; i < NL; i++) { free(e->line[i].b); free(e->shift[i].d.b); }
     free(e);
 }
@@ -316,17 +324,27 @@ void sr_process(sr_t *e, const float *inL, const float *inR, float *outL, float 
         float dry[2] = { inL[s], inR ? inR[s] : inL[s] };
         if (dry[0] != dry[0] || dry[1] != dry[1]) dry[0] = dry[1] = 0.0f;
         float in[2];
-        /* PRE FILTER, PREDELAY, the diffusers */
+        /* PRE FILTER, PREDELAY */
         for (int c = 0; c < 2; c++) {
             float hp, lp;
             svf_run(&e->pre_lo[c], &e->c_prelo, dry[c], 0, 0, &hp);
             if (e->s_prelo < 0.003f) hp = dry[c];
             svf_run(&e->pre_hi[c], &e->c_prehi, hp, &lp, 0, 0);
             dl_write(&e->predelay[c], lp);
-            float x = dl_read(&e->predelay[c], 1.0f + e->s_pre * ms);
-            for (int k = 0; k < NAP; k++) x = ap_run(&e->ap[c][k], x);
-            in[c] = x * (1.0f - e->s_hold) * (1.0f - e->s_byp);   /* (bypassed: nothing new goes in, the tail rings out) */
+            in[c] = dl_read(&e->predelay[c], 1.0f + e->s_pre * ms);
         }
+        /* the DIFFUSER: left on the even channels, right on the odd ones; a click is a dense wash before the tank gets it */
+        float df[NL], ds = fminf(0.35f + 0.65f * e->s_size, 1.35f), gate = (1.0f - e->s_hold) * (1.0f - e->s_byp);
+        for (int i = 0; i < NL; i++) df[i] = (i & 2) ? -in[i & 1] : in[i & 1];
+        for (int k = 0; k < NDF; k++) {
+            for (int i = 0; i < NL; i++) {
+                float z = dl_read(&e->dif[k][i], e->dbase[k][i] * ds);
+                dl_write(&e->dif[k][i], df[i]);
+                df[i] = z * e->dflip[k][i];
+            }
+            hadamard2(df);
+        }
+        for (int i = 0; i < NL; i++) df[i] *= gate;   /* (held or bypassed: nothing new goes in, the tail rings out) */
         /* the tank: read (modulated), damp, lose, mix (Householder), feed */
         float o[NL], y[NL], sum = 0;
         float depth = e->s_mod * 1.6f * ms * (0.6f + 0.4f * e->s_size);
@@ -354,13 +372,16 @@ void sr_process(sr_t *e, const float *inL, const float *inR, float *outL, float 
         for (int i = 0; i < NL; i++) sum += y[i];
         sum *= 2.0f / (float)NL;
         for (int i = 0; i < NL; i++) {
-            float v = y[i] - sum + (i & 1 ? in[1] : in[0]) * ((i & 2) ? -0.5f : 0.5f);
+            float v = y[i] - sum + 0.5f * df[i];
             e->dc[i] = lp1(e->dc_a * (1.0f - e->s_hold * 0.9f), e->dc[i], v);
             v = soft(v - e->dc[i]);
             dl_write(&e->line[i], v);
         }
         float wl = 0.36f * (o[0] - o[2] + o[4] - o[6] + 0.6f * (o[1] - o[7])),
               wr = 0.36f * (o[1] - o[3] + o[5] - o[7] + 0.6f * (o[0] - o[6]));
+        /* (the diffused start itself as the early part: no hole before the tank's first echoes) */
+        wl += EARLY * (df[0] - df[2] + df[4]);
+        wr += EARLY * (df[1] - df[3] + df[5]);
         float wet[2] = { wl, wr };
         /* POST FILTER */
         for (int c = 0; c < 2; c++) {

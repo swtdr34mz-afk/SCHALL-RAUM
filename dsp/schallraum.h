@@ -5,7 +5,7 @@
  *   in -> PRE FILTER (low cut, high cut) -> PREDELAY -> ROOM (size, decay, damping, modulation, SHIMMER, HOLD)
  *      -> POST FILTER (low cut, high cut, width) -> HARMONICS (amount, focus, colour, ring) -> COMPRESSOR -> MIX -> out
  *
- * ROOM: an 8-line feedback delay network behind four diffusers per side. SHIMMER: a pitch shifter in its feedback (the
+ * ROOM: an 8-line feedback delay network behind a diffuser (4 channels a side, 5 steps, Hadamard-mixed: dense from the start). SHIMMER: a pitch shifter in its feedback (the
  * tail climbs, or falls, by the chosen interval each time round). HOLD: the tank freezes - no input, no loss.
  * HARMONICS: added, not taken away - a band round FOCUS is split into its own overtones (2nd and 4th for even, 3rd and
  * 5th for odd: COLOR), and RING lets a comb tuned to FOCUS ring along on its harmonic series (a comb filter's peaks
