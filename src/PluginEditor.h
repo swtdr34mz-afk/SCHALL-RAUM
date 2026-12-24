@@ -12,6 +12,7 @@
 #include "ManualText.h"
 #include "PluginProcessor.h"
 #include "SectionZoom.h"
+#include "SwtdPicture.h"
 
 namespace sr_ui {
 
@@ -205,5 +206,6 @@ private:
     swtd::Tips tips { this, "schall-raum", kTips };
     swtd::ValueEntry values { this, tips };     /* Cmd/Ctrl-click a control: type its value */
     swtd::HelpButton help { "schall-raum" };
+    swtd::SoftWindow softWindow{*this};          /* Windows: drawn in software (SwtdPicture.h) */
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SrEditor)
 };
